@@ -70,12 +70,17 @@ Cron (root): `30 3 * * * /bin/bash /home/serg/eigenstack/scripts/restic-offsite.
 Retention: 7 daily / 5 weekly / 6 monthly. Monthly: `sudo make restore`, verify `restore-test/`, plus integrity check: `sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic check'`.
 
 ## Monitoring (lightweight)
+- **Backup dead-man switch**: restic script pings healthchecks.io (success + `/fail`); missing ping = email. Add `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` to `/etc/eigenstack/restic.env`.
+- **Resource alerts**: `scripts/health-alert.sh` (cron `0 */4 * * *`, log → `logs/alert.log`) — disk >80%, memory >85%, stopped/unhealthy containers, TLS <14 days → Telegram (`TG_BOT_TOKEN` + `TG_CHAT_ID` in `/etc/eigenstack/alert.env`, chmod 600; bot via @BotFather, chat id via `getUpdates`).
 
-- **Backup dead-man switch**: `scripts/restic-offsite.sh` pings healthchecks.io on success, `/fail` on error; missing ping = email. Setup: create a check on healthchecks.io, add `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` to `/etc/eigenstack/restic.env`.
-- **Resource alerts**: `scripts/health-alert.sh` — disk >80%, memory >85%, stopped/unhealthy containers, TLS certs expiring <14 days → Telegram.
-  - Bot: create via @BotFather → `TG_BOT_TOKEN`; chat id via `getUpdates` → `TG_CHAT_ID`; both into `/etc/eigenstack/alert.env` (chmod 600).
-  - Cron (user): `0 */4 * * * /bin/bash /home/serg/eigenstack/scripts/health-alert.sh >> ~/eigenstack/logs/alert.log 2>&1`
-- **New service**: `make add-service` — interactive scaffold: compose block with Traefik labels + `no-new-privileges`, env-var hint, compose validation.
+## Adding & removing services
+
+```bash
+make add-service     # scaffold: compose block + Traefik labels + no-new-privileges, validated
+make remove-service  # removes service block, unused volume declaration, env hint
+```
+
+Flow: run **locally** → review diff → commit + push → on server `git pull`, set `<NAME>_HOST` in `.env` → `make up` (TLS auto; wildcard DNS already resolves). If the service keeps data: add its volume tar to the `backup` recipe; on removal delete data with `docker volume rm eigenstack_<volume>` — scripts never delete data.
 
 ## Security Notes
 - Docker socket only via socket-proxy on internal `eigen-docker-proxy` network.

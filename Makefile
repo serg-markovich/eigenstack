@@ -1,7 +1,7 @@
 # eigenstack Makefile
 # Usage: make <target>
 
-.PHONY: up down restart logs status backup offsite restore add-service setup-local update
+.PHONY: up down restart logs status backup offsite restore add-service remove-service setup-local update
 
 ## Start all services
 up:
@@ -76,3 +76,7 @@ restore:
 ## Add a new service interactively (compose block + Traefik labels)
 add-service:
 	bash scripts/add-service.sh
+
+## Remove a service interactively (block + unused volume declaration)
+remove-service:
+	bash scripts/remove-service.sh

@@ -13,7 +13,7 @@
 | Local TLS + /etc/hosts (once) | `make setup-local` (requires `mkcert`) |
 | Backup Vaultwarden + n8n volumes | `make backup` (stops both briefly; keeps 7 days) |
 | Offsite push / restore drill | `make offsite` / `make restore` (restic + B2, needs `/etc/eigenstack/restic.env`) |
-| Add new service (interactive) | `make add-service` (scaffold + compose validation) |
+| Add / remove new service (interactive) | `make add-service` / `make remove-service` (scaffold + compose validation) |
 | Health check (disk/mem/containers/TLS) | `bash scripts/health-alert.sh` (alerts via `/etc/eigenstack/alert.env`) |
 
 ## Architecture & Boundaries
