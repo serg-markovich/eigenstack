@@ -69,7 +69,7 @@ sudo make offsite && sudo make restore   # first run + restore drill
 
 Cron (root): `30 3 * * * /bin/bash /home/serg/eigenstack/scripts/restic-offsite.sh >> /home/serg/eigenstack/backups/offsite.log 2>&1`
 
-Retention: 7 daily / 5 weekly / 6 monthly. Monthly: `sudo make restore`, verify `restore-test/`.
+Retention: 7 daily / 5 weekly / 6 monthly. Monthly: `sudo make restore`, verify `restore-test/`, plus integrity check: `sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic check'`.
 
 ## Security Notes
 - Docker socket only via socket-proxy on internal `eigen-docker-proxy` network.
