@@ -3,7 +3,7 @@
 ## Project Map
 ```
 eigenstack/
-├─ docker-compose.yml        # 3 services: socket-proxy, traefik, vaultwarden (whoami disabled)
+├─ docker-compose.yml        # 4 services: socket-proxy, traefik, vaultwarden, n8n (whoami disabled)
 ├─ Makefile                  # lifecycle: up/down/restart/logs/update/backup/setup-local
 ├─ .env.example              # single env template (local defaults + commented prod block)
 ├─ traefik/
@@ -13,8 +13,7 @@ eigenstack/
 ├─ fail2ban/                 # jail.d + filter.d: ban dashboard 401 brute-force
 ├─ scripts/                  # logrotate template for access.log
 ├─ logs/traefik/             # access.log (git-ignored)
-├─ .github/workflows/ci.yml  # compose lint, stack smoke test, Trivy scan
-└─ claude.md                 # legacy AI context (superseded by AGENTS.md)
+└─ .github/workflows/ci.yml  # compose lint, stack smoke test, Trivy scan
 ```
 
 ## Entrypoints & Data Flow
@@ -22,16 +21,18 @@ eigenstack/
 - Internet :80 → permanent HTTPS redirect → :443 (Let's Encrypt HTTP-01, resolver `le`).
 - Traefik discovers routers via container labels (`exposedByDefault: false`) through `tcp://socket-proxy:2375`.
 - vaultwarden: UI on port 80; second router on port 3012 for `/notifications/hub` (deprecated websocket setup).
+- n8n: UI/webhooks on port 5678, host `${N8N_HOST}`; credentials encrypted with `N8N_ENCRYPTION_KEY` in volume `n8n-data`.
 - Access log (JSON) → `./logs/traefik/access.log` host bind → fail2ban + logrotate on host.
 
 ## External Dependencies
-- Images: `traefik:v3.6.1`, `tecnativa/docker-socket-proxy:latest`, `vaultwarden/server:latest` (Docker Hub).
+- Images: `traefik:v3.6.1`, `tecnativa/docker-socket-proxy:latest`, `vaultwarden/server:latest`, `n8nio/n8n:1.123.102` (Docker Hub).
 - Let's Encrypt production ACME; ports 80/443 must be publicly reachable.
 - Host-level: fail2ban, logrotate, cron (`make backup` daily 03:00), mkcert (local dev only).
 
 ## Required Env Vars (from `.env.example`)
 - `BASE_DOMAIN`, `TRAEFIK_DASHBOARD_HOST`, `ACME_EMAIL`, `TZ`
 - `VAULTWARDEN_HOST`, `VAULTWARDEN_ADMIN_TOKEN`
+- `N8N_HOST`, `N8N_ENCRYPTION_KEY`
 - `TRAEFIK_DASHBOARD_AUTH` (htpasswd hash, `$` escaped as `$$`)
 
 ## Tech Debt & Risks

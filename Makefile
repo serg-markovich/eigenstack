@@ -44,15 +44,20 @@ setup-local:
 	grep -q "eigenstack.local" /etc/hosts || echo "127.0.0.1 eigenstack.local traefik.eigenstack.local vault.eigenstack.local whoami.eigenstack.local" | sudo tee -a /etc/hosts
 	@echo "✅ Local setup complete. Run: make up"
 
-## Backup Vaultwarden data
+## Backup Vaultwarden data + n8n data
 ## Keeps the last 7 days of backups.
 backup:
 	@mkdir -p backups
 	@echo "💾 Backing up Vaultwarden..."
 	@docker compose stop vaultwarden
+	@echo "💾 Backing up n8n..."
+	@docker compose stop n8n
 	@timestamp=$$(date +%Y%m%d-%H%M%S); \
-	docker cp eigenstack-vaultwarden:/data/db.sqlite3 backups/vaultwarden-$$timestamp.sqlite3
-	@docker compose up -d vaultwarden
+	docker cp eigenstack-vaultwarden:/data/db.sqlite3 backups/vaultwarden-$$timestamp.sqlite3; \
+	docker run --rm -v eigenstack_n8n-data:/data:ro -v $(CURDIR)/backups:/backups alpine \
+		tar czf /backups/n8n-$$timestamp.tar.gz -C /data .
+	@docker compose up -d vaultwarden n8n
 	@echo "🗑️  Removing backups older than 7 days..."
 	@find backups -name 'vaultwarden-*.sqlite3' -type f -mtime +7 -delete
+	@find backups -name 'n8n-*.tar.gz' -type f -mtime +7 -delete
 	@echo "✅ Backup saved to backups/"

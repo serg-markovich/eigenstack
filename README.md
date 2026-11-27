@@ -8,6 +8,7 @@ Self-hosted personal cloud via Docker Compose; single `.env` configures everythi
 - Traefik v3 — reverse proxy, auto-TLS (Let's Encrypt), JSON access logs.
 - docker-socket-proxy — read-only Docker API access; direct socket never mounted.
 - Vaultwarden — self-hosted Bitwarden-compatible password manager (signups disabled).
+- n8n — workflow automation (own user management; webhook host is public by design).
 - Host-level fail2ban + logrotate — dashboard brute-force protection, log retention.
 
 ## Quick Start (local)
@@ -23,6 +24,7 @@ curl -k https://vault.eigenstack.local   # verify
 ## Quick Start (production)
 ```bash
 cp .env.example .env   # switch to prod hosts, set ACME_EMAIL, tokens, htpasswd ($$-escaped)
+                       # n8n also needs N8N_HOST + N8N_ENCRYPTION_KEY and a DNS A record
 make up                     # requires ports 80/443 public + DNS pointing at server
 ```
 
