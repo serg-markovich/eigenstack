@@ -22,6 +22,7 @@
 - `traefik/dynamic/` — dynamic TLS options; hot-reloaded, no restart.
 - `fail2ban/` — host-level jail + filter for dashboard 401s; deployed manually to `/etc/fail2ban/`.
 - `scripts/logrotate-traefik.conf` — host-level logrotate template for access log.
+- `docs/` — host-level setup guides (fail2ban, DNS/TLS). Update when changing related configs.
 
 ## Hard Rules
 - NEVER commit `.env`. Never track `traefik/certs/` (acme.json), `backups/`, `logs/`.

@@ -11,7 +11,8 @@ eigenstack/
 │  ├─ dynamic/tls.yml        # TLS min 1.2, sniStrict
 │  └─ certs/                 # acme.json (git-ignored)
 ├─ fail2ban/                 # jail.d + filter.d: ban dashboard 401 brute-force
-├─ scripts/                  # logrotate template for access.log
+├─ docs/                     # host guides: fail2ban, DNS/TLS
+├─ scripts/                  # restic offsite/restore, health-alert, add/remove-service, logrotate
 ├─ logs/traefik/             # access.log (git-ignored)
 └─ .github/workflows/ci.yml  # compose lint, stack smoke test, Trivy scan
 ```

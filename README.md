@@ -83,7 +83,7 @@ Flow: run **locally** → review diff → commit + push → on server `git pull`
 
 ## More Docs
 - `AGENTS.md` — AI assistant rules; `CONTEXT.md` — tech snapshot & debt.
-- Host setup details: `fail2ban/`, `scripts/logrotate-traefik.conf`, cron example in git history.
+- Host guides: `docs/fail2ban.md` (brute-force protection), `docs/dns.md` (records, Cloudflare, TLS).
 
 ## License
 MIT

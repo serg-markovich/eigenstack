@@ -3,6 +3,7 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+- Added `docs/`: fail2ban setup guide and DNS/TLS guide (wildcard records, Cloudflare proxy caveat).
 - Added backup dead-man switch: restic script pings healthchecks.io (`HEALTHCHECKS_URL`).
 - Added `scripts/health-alert.sh`: disk/memory/container/TLS checks with Telegram alerts.
 - Added `make add-service`: interactive scaffold for new services with Traefik labels.
