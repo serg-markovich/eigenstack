@@ -60,6 +60,8 @@ sudo install -d -m 700 /etc/eigenstack
 sudo nano /etc/eigenstack/restic.env   # B2_ACCOUNT_ID, B2_ACCOUNT_KEY,
                                        # RESTIC_PASSWORD (long random; losing it loses backups),
                                        # RESTIC_REPOSITORY=b2:<bucket>
+                                       # (s3: endpoint form needs AWS_ACCESS_KEY_ID /
+                                       #  AWS_SECRET_ACCESS_KEY instead)
 sudo chmod 600 /etc/eigenstack/restic.env
 sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic init'
 sudo make offsite && sudo make restore   # first run + restore drill
