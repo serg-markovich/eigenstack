@@ -1,205 +1,58 @@
 # eigenstack
 
-A self-hosted personal cloud built with Docker Compose. The stack consists of Traefik as a reverse proxy, a Docker socket proxy, and Vaultwarden for password management. All services are defined once and configured via a single `.env` file.
+## Status
+MAINTENANCE — personal infra stack, deployed and stable on a VPS; only hardening tasks remain.
 
-## Stack
+## Overview
+Self-hosted personal cloud via Docker Compose; single `.env` configures everything.
+- Traefik v3 — reverse proxy, auto-TLS (Let's Encrypt), JSON access logs.
+- docker-socket-proxy — read-only Docker API access; direct socket never mounted.
+- Vaultwarden — self-hosted Bitwarden-compatible password manager (signups disabled).
+- Host-level fail2ban + logrotate — dashboard brute-force protection, log retention.
 
-| Service | Role |
-|---------|------|
-| Traefik | Reverse proxy with automatic TLS via Let's Encrypt |
-| docker-socket-proxy | Secure read-only access to the Docker daemon |
-| Vaultwarden | Self-hosted Bitwarden-compatible password manager |
-| Whoami *(optional)* | Simple service to verify routing – disabled in production |
-
-## Quick start (production)
-
-**Prerequisites**
-- Ubuntu 24.04 (or similar)
-- Docker + Docker Compose v2
-- A public domain pointing to your server
-- Ports 80 and 443 open to the internet
-
+## Quick Start (local)
 ```bash
-# 1. Clone the repository
-git clone https://github.com/serg-markovich/eigenstack.git
-cd eigenstack
-
-# 2. Create environment file from the production template
-cp .env.prod .env
-# edit .env:
-#   BASE_DOMAIN=yourdomain.de
-#   ACME_EMAIL=admin@yourdomain.de
-#   VAULTWARDEN_HOST=vault.yourdomain.de
-#   TRAEFIK_DASHBOARD_HOST=traefik.yourdomain.de
-#   TRAEFIK_DASHBOARD_AUTH=<htpasswd hash with $$ escaped>
-#   VAULTWARDEN_ADMIN_TOKEN=<secure random token>
-
-# 3. Start the stack
-make up
-```
-
-### Verification
-
-```bash
-make status
-curl -v https://vault.yourdomain.de
-curl -v -u admin:yourpassword https://traefik.yourdomain.de
-```
-
-## Quick start (local)
-
-**Prerequisites**
-- Ubuntu 24.04 (or similar)
-- Docker + Docker Compose v2
-- `mkcert` (for local TLS)
-
-```bash
-# 1. Install mkcert
 sudo apt install mkcert
-
-# 2. Clone the repository
-git clone https://github.com/serg-markovich/eigenstack.git
-cd eigenstack
-
-# 3. Create a local environment file
-cp .env.example .env
-# edit .env as needed (BASE_DOMAIN, tokens, etc.)
-
-# 4. Initialise TLS certificates and host entries
-make setup-local
-
-# 5. Start the stack
+git clone https://github.com/serg-markovich/eigenstack.git && cd eigenstack
+cp .env.example .env   # set BASE_DOMAIN, hosts, tokens
+make setup-local       # mkcert CA + certs + /etc/hosts
 make up
+curl -k https://vault.eigenstack.local   # verify
 ```
 
-### Verification
-
+## Quick Start (production)
 ```bash
-make status                # containers should be up
-curl -k https://vault.eigenstack.local   # Vaultwarden UI
-curl -k https://traefik.eigenstack.local # Traefik dashboard
-# (whoami is disabled; enable it in docker-compose.yml if needed)
+cp .env.example .env   # switch to prod hosts, set ACME_EMAIL, tokens, htpasswd ($$-escaped)
+make up                     # requires ports 80/443 public + DNS pointing at server
 ```
 
-## Project layout
+## Status & Roadmap
 
-```
-eigenstack/
-├─ docker-compose.yml
-├─ .env.example
-├─ .env.prod          # template for production deployment
-├─ Makefile
-├─ traefik/
-│  ├─ traefik.yml
-│  └─ dynamic/
-├─ scripts/
-│  └─ logrotate-traefik.conf  # logrotate template for access log
-├─ certs/             # local mkcert / ACME certificates (git-ignored)
-└─ CHANGELOG.md
-```
+### Working
+- Auto-TLS via Let's Encrypt production CA; permanent HTTP→HTTPS redirect.
+- Dashboard behind basic auth; 401s logged (`addInternals`) and banned by fail2ban (5 fails / 10 min → 1 h ban).
+- Backups: `make backup` — sqlite snapshot, 7-day retention, cron-ready (03:00).
+- CI: compose lint, stack smoke test, Trivy scan.
+- Access-log rotation via host logrotate template (`scripts/logrotate-traefik.conf`).
 
-## Backup
+### Broken / Incomplete
+- Backup covers `db.sqlite3` only — attachments and RSA keys in `/data` not backed up.
+- Deprecated websocket config: `WEBSOCKET_ENABLED` + port-3012 router.
+- Trivy in CI cannot fail the build (no `--exit-code`); images use `latest` tags.
 
-Vaultwarden data can be backed up manually or automatically.
+### Next Steps
+1. Extend `make backup` to full `/data` (db + attachments + keys); add offsite copy.
+2. Pin image versions, remove deprecated websocket router, add container healthchecks.
+3. Make Trivy in CI fail the build on HIGH/CRITICAL findings.
 
-### Manual backup
+## Security Notes
+- Docker socket only via socket-proxy on internal `eigen-docker-proxy` network.
+- All containers: `no-new-privileges:true`; TLS ≥ 1.2, `sniStrict`.
+- Vaultwarden `SIGNUPS_ALLOWED=false`; admin token required; signups closed.
 
-```bash
-make backup
-```
-
-Backups are saved to `backups/vaultwarden-YYYYMMDD-HHMMSS.sqlite3`.
-
-### Automated backup
-
-Add a cron job to run the backup daily at 03:00:
-
-```bash
-crontab -e
-```
-
-```cron
-0 3 * * * cd ~/eigenstack && make backup >> ~/eigenstack/backups/backup.log 2>&1
-```
-
-Backups older than 7 days are removed automatically.
-
-## Brute-force protection
-
-The Traefik dashboard is exposed to the internet, so it should be protected from brute-force attacks with fail2ban.
-
-### Install fail2ban
-
-```bash
-sudo apt update
-sudo apt install fail2ban
-```
-
-### Copy the provided configs
-
-```bash
-cd ~/eigenstack
-sudo cp fail2ban/filter.d/traefik-dashboard.conf /etc/fail2ban/filter.d/
-sudo cp fail2ban/jail.d/traefik-dashboard.conf /etc/fail2ban/jail.d/
-```
-
-Edit the jail config and set the correct `logpath` and `backend`:
-
-```bash
-sudo nano /etc/fail2ban/jail.d/traefik-dashboard.conf
-```
-
-Set:
-
-```text
-logpath = /path/to/eigenstack/logs/traefik/access.log
-backend = auto
-```
-
-Replace `/path/to/eigenstack` with the real path on your host. `backend = auto` tells fail2ban to poll the log file; on Ubuntu the default is `systemd`, which only works with journald.
-
-### Start fail2ban
-
-```bash
-sudo systemctl enable fail2ban
-sudo systemctl restart fail2ban
-sudo fail2ban-client status traefik-dashboard
-```
-
-The default jail bans an IP for 1 hour after 5 failed login attempts against the `dashboard@docker` router within 10 minutes.
-
-To avoid accidental self-lockout, add your admin IP to the jail:
-
-```text
-[traefik-dashboard]
-ignoreip = 127.0.0.1/8 ::1 <your-ip>
-```
-
-## Security highlights
-
-- Docker socket is never exposed directly; access is via `socket-proxy`.
-- TLS is enforced for all services using Let's Encrypt production certificates.
-- Vaultwarden sign-ups are disabled; admin access is protected by a token.
-- Traefik dashboard is protected by HTTP basic authentication.
-- All containers run with `no-new-privileges:true`.
-
-## Log rotation
-
-The Traefik access log is not rotated by default. To prevent `logs/traefik/access.log` from growing unbounded, copy the provided logrotate config and replace the path:
-
-```bash
-sudo cp scripts/logrotate-traefik.conf /etc/logrotate.d/traefik-access
-sudo nano /etc/logrotate.d/traefik-access
-# Replace /path/to/eigenstack with the real path
-sudo logrotate -d /etc/logrotate.d/traefik-access
-```
-
-`logrotate -d` performs a dry run and prints the rotation plan without touching files.
-
-## Production notes
-
-Use the `.env.prod` template, replace placeholders with real values, and deploy the stack on your server (e.g., Hetzner). Remove or keep disabled the optional `whoami` service. Ensure that ports 80 and 443 are reachable from the internet so Let's Encrypt HTTP challenges succeed.
+## More Docs
+- `AGENTS.md` — AI assistant rules; `CONTEXT.md` — tech snapshot & debt.
+- Host setup details: `fail2ban/`, `scripts/logrotate-traefik.conf`, cron example in git history.
 
 ## License
-
 MIT
