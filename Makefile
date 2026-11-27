@@ -1,7 +1,7 @@
 # eigenstack Makefile
 # Usage: make <target>
 
-.PHONY: up down restart logs status backup offsite restore setup-local update
+.PHONY: up down restart logs status backup offsite restore add-service setup-local update
 
 ## Start all services
 up:
@@ -72,3 +72,7 @@ offsite:
 ## Restore latest offsite snapshot into restore-test/
 restore:
 	bash scripts/restic-restore.sh
+
+## Add a new service interactively (compose block + Traefik labels)
+add-service:
+	bash scripts/add-service.sh

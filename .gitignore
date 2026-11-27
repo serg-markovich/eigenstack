@@ -3,4 +3,5 @@ certs/
 traefik/certs/
 backups/
 logs/
+restore-test/
 

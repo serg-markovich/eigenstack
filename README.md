@@ -58,10 +58,8 @@ Encrypted push of `backups/` + `.env` (all secrets). One-time setup:
 sudo apt install restic
 sudo install -d -m 700 /etc/eigenstack
 sudo nano /etc/eigenstack/restic.env   # B2_ACCOUNT_ID, B2_ACCOUNT_KEY,
-                                       # RESTIC_PASSWORD (long random; losing it loses backups),
-                                       # RESTIC_REPOSITORY=b2:<bucket>
-                                       # (s3: endpoint form needs AWS_ACCESS_KEY_ID /
-                                       #  AWS_SECRET_ACCESS_KEY instead)
+                                       # RESTIC_PASSWORD (long random; losing it loses backups)
+                                       # RESTIC_REPOSITORY=b2:<bucket>  (s3: form needs AWS_* keys)
 sudo chmod 600 /etc/eigenstack/restic.env
 sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic init'
 sudo make offsite && sudo make restore   # first run + restore drill
@@ -70,6 +68,14 @@ sudo make offsite && sudo make restore   # first run + restore drill
 Cron (root): `30 3 * * * /bin/bash /home/serg/eigenstack/scripts/restic-offsite.sh >> /home/serg/eigenstack/backups/offsite.log 2>&1`
 
 Retention: 7 daily / 5 weekly / 6 monthly. Monthly: `sudo make restore`, verify `restore-test/`, plus integrity check: `sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic check'`.
+
+## Monitoring (lightweight)
+
+- **Backup dead-man switch**: `scripts/restic-offsite.sh` pings healthchecks.io on success, `/fail` on error; missing ping = email. Setup: create a check on healthchecks.io, add `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` to `/etc/eigenstack/restic.env`.
+- **Resource alerts**: `scripts/health-alert.sh` — disk >80%, memory >85%, stopped/unhealthy containers, TLS certs expiring <14 days → Telegram.
+  - Bot: create via @BotFather → `TG_BOT_TOKEN`; chat id via `getUpdates` → `TG_CHAT_ID`; both into `/etc/eigenstack/alert.env` (chmod 600).
+  - Cron (user): `0 */4 * * * /bin/bash /home/serg/eigenstack/scripts/health-alert.sh >> ~/eigenstack/logs/alert.log 2>&1`
+- **New service**: `make add-service` — interactive scaffold: compose block with Traefik labels + `no-new-privileges`, env-var hint, compose validation.
 
 ## Security Notes
 - Docker socket only via socket-proxy on internal `eigen-docker-proxy` network.

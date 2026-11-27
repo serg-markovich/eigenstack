@@ -39,7 +39,7 @@ eigenstack/
 ## Tech Debt & Risks
 - Unpinned `latest` images (vaultwarden, socket-proxy) — non-reproducible deploys.
 - `WEBSOCKET_ENABLED` + port-3012 router deprecated since Vaultwarden 1.29 (single-port websocket). [NEEDS CHECK: deployed image version]
-- Restore drill is manual (`make restore`) — no automated verification of backup integrity.
+- Monitoring: restic script pings healthchecks.io (dead-man switch); `scripts/health-alert.sh` (cron 4h) → Telegram; `make add-service` scaffolds new services.
 - CI: Trivy scan never fails build (no `--exit-code`); `make setup-local || true` masks mkcert absence on runner. [NEEDS CHECK: runner image contents]
 - socket-proxy enables `SERVICES`/`TASKS` APIs (Swarm-only, unused).
 - No container `healthcheck` definitions.

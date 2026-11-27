@@ -3,6 +3,9 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+- Added backup dead-man switch: restic script pings healthchecks.io (`HEALTHCHECKS_URL`).
+- Added `scripts/health-alert.sh`: disk/memory/container/TLS checks with Telegram alerts.
+- Added `make add-service`: interactive scaffold for new services with Traefik labels.
 - Added n8n service (pinned `1.123.102`) behind Traefik TLS on `${N8N_HOST}`.
 - Extended `make backup` to full-volume tar of vaultwarden and n8n (was: DB only).
 - Added offsite backup: restic → Backblaze B2, encrypted, incl. `.env`; `make offsite` / `make restore`.
