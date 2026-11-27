@@ -23,6 +23,7 @@ eigenstack/
 - vaultwarden: UI on port 80; second router on port 3012 for `/notifications/hub` (deprecated websocket setup).
 - n8n: UI/webhooks on port 5678, host `${N8N_HOST}`; credentials encrypted with `N8N_ENCRYPTION_KEY` in volume `n8n-data`.
 - Access log (JSON) → `./logs/traefik/access.log` host bind → fail2ban + logrotate on host.
+- Backup (nightly): 03:00 `make backup` → tar of full vaultwarden + n8n volumes; 03:30 restic → Backblaze B2 (encrypted, incl. `.env`); retention 7d/5w/6m.
 
 ## External Dependencies
 - Images: `traefik:v3.6.1`, `tecnativa/docker-socket-proxy:latest`, `vaultwarden/server:latest`, `n8nio/n8n:1.123.102` (Docker Hub).
@@ -38,7 +39,7 @@ eigenstack/
 ## Tech Debt & Risks
 - Unpinned `latest` images (vaultwarden, socket-proxy) — non-reproducible deploys.
 - `WEBSOCKET_ENABLED` + port-3012 router deprecated since Vaultwarden 1.29 (single-port websocket). [NEEDS CHECK: deployed image version]
-- Backup copies `db.sqlite3` only — `/data` attachments and `rsa_key*` not covered.
+- Restore drill is manual (`make restore`) — no automated verification of backup integrity.
 - CI: Trivy scan never fails build (no `--exit-code`); `make setup-local || true` masks mkcert absence on runner. [NEEDS CHECK: runner image contents]
 - socket-proxy enables `SERVICES`/`TASKS` APIs (Swarm-only, unused).
 - No container `healthcheck` definitions.

@@ -4,7 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 - Added n8n service (pinned `1.123.102`) behind Traefik TLS on `${N8N_HOST}`.
-- Extended `make backup` to cover the n8n data volume alongside the Vaultwarden DB.
+- Extended `make backup` to full-volume tar of vaultwarden and n8n (was: DB only).
+- Added offsite backup: restic → Backblaze B2, encrypted, incl. `.env`; `make offsite` / `make restore`.
 - Replaced `claude.md` with audit-generated `AGENTS.md` and `CONTEXT.md`.
 - Merged `.env.prod` into a single `.env.example` (prod block commented, placeholder hosts).
 

@@ -33,19 +33,41 @@ make up                     # requires ports 80/443 public + DNS pointing at ser
 ### Working
 - Auto-TLS via Let's Encrypt production CA; permanent HTTP→HTTPS redirect.
 - Dashboard behind basic auth; 401s logged (`addInternals`) and banned by fail2ban (5 fails / 10 min → 1 h ban).
-- Backups: `make backup` — sqlite snapshot, 7-day retention, cron-ready (03:00).
+- Backups: `make backup` — full volumes (vaultwarden, n8n), 7-day retention, cron-ready (03:00); offsite via restic → B2.
 - CI: compose lint, stack smoke test, Trivy scan.
 - Access-log rotation via host logrotate template (`scripts/logrotate-traefik.conf`).
 
 ### Broken / Incomplete
-- Backup covers `db.sqlite3` only — attachments and RSA keys in `/data` not backed up.
 - Deprecated websocket config: `WEBSOCKET_ENABLED` + port-3012 router.
-- Trivy in CI cannot fail the build (no `--exit-code`); images use `latest` tags.
+- Trivy in CI cannot fail the build (no `--exit-code`); images use `latest` tags (except n8n).
 
-### Next Steps
-1. Extend `make backup` to full `/data` (db + attachments + keys); add offsite copy.
-2. Pin image versions, remove deprecated websocket router, add container healthchecks.
-3. Make Trivy in CI fail the build on HIGH/CRITICAL findings.
+## Backup
+
+```bash
+make backup    # full volumes (vaultwarden, n8n) → backups/*.tar.gz, 7-day retention
+```
+
+Cron (user): `0 3 * * * cd ~/eigenstack && make backup >> ~/eigenstack/backups/backup.log 2>&1`
+
+### Offsite (restic → Backblaze B2)
+
+Encrypted push of `backups/` + `.env` (all secrets). One-time setup:
+
+```bash
+# 1. B2: create private bucket + app key
+sudo apt install restic
+sudo install -d -m 700 /etc/eigenstack
+sudo nano /etc/eigenstack/restic.env   # B2_ACCOUNT_ID, B2_ACCOUNT_KEY,
+                                       # RESTIC_PASSWORD (long random; losing it loses backups),
+                                       # RESTIC_REPOSITORY=b2:<bucket>
+sudo chmod 600 /etc/eigenstack/restic.env
+sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic init'
+sudo make offsite && sudo make restore   # first run + restore drill
+```
+
+Cron (root): `30 3 * * * /bin/bash /home/serg/eigenstack/scripts/restic-offsite.sh >> /home/serg/eigenstack/backups/offsite.log 2>&1`
+
+Retention: 7 daily / 5 weekly / 6 monthly. Monthly: `sudo make restore`, verify `restore-test/`.
 
 ## Security Notes
 - Docker socket only via socket-proxy on internal `eigen-docker-proxy` network.

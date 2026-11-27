@@ -11,7 +11,8 @@
 | Restart / logs / status | `make restart` / `make logs` / `make status` |
 | Pull images + recreate | `make update` |
 | Local TLS + /etc/hosts (once) | `make setup-local` (requires `mkcert`) |
-| Backup Vaultwarden DB | `make backup` (stops vaultwarden briefly; keeps 7 days) |
+| Backup Vaultwarden + n8n volumes | `make backup` (stops both briefly; keeps 7 days) |
+| Offsite push / restore drill | `make offsite` / `make restore` (restic + B2, needs `/etc/eigenstack/restic.env`) |
 
 ## Architecture & Boundaries
 - `docker-compose.yml` — single source of truth: all services, networks, Traefik labels.
