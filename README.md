@@ -17,15 +17,13 @@ sudo apt install mkcert
 git clone https://github.com/serg-markovich/eigenstack.git && cd eigenstack
 cp .env.example .env   # set BASE_DOMAIN, hosts, tokens
 make setup-local       # mkcert CA + certs + /etc/hosts
-make up
-curl -k https://vault.eigenstack.local   # verify
+make up                # verify: curl -k https://vault.eigenstack.local
 ```
 
 ## Quick Start (production)
 ```bash
-cp .env.example .env   # switch to prod hosts, set ACME_EMAIL, tokens, htpasswd ($$-escaped)
-                       # n8n also needs N8N_HOST + N8N_ENCRYPTION_KEY and a DNS A record
-make up                     # requires ports 80/443 public + DNS pointing at server
+cp .env.example .env   # prod hosts, ACME_EMAIL, tokens, htpasswd ($$-escaped), N8N_HOST + N8N_ENCRYPTION_KEY
+make up                # requires ports 80/443 public + DNS pointing at server
 ```
 
 ## Status & Roadmap
@@ -34,7 +32,6 @@ make up                     # requires ports 80/443 public + DNS pointing at ser
 - Auto-TLS via Let's Encrypt production CA; permanent HTTP→HTTPS redirect.
 - Dashboard behind basic auth; 401s logged (`addInternals`) and banned by fail2ban (5 fails / 10 min → 1 h ban).
 - Backups: `make backup` — full volumes (vaultwarden, n8n), 7-day retention, cron-ready (03:00); offsite via restic → B2.
-- CI: compose lint, stack smoke test, Trivy scan.
 - Access-log rotation via host logrotate template (`scripts/logrotate-traefik.conf`).
 
 ### Broken / Incomplete
@@ -43,10 +40,7 @@ make up                     # requires ports 80/443 public + DNS pointing at ser
 
 ## Backup
 
-```bash
-make backup    # full volumes (vaultwarden, n8n) → backups/*.tar.gz, 7-day retention
-```
-
+Local: `make backup` → `backups/*.tar.gz` (full volumes; services stopped briefly); 7-day retention.
 Cron (user): `0 3 * * * cd ~/eigenstack && make backup >> ~/eigenstack/backups/backup.log 2>&1`
 
 ### Offsite (restic → Backblaze B2)
