@@ -1,7 +1,12 @@
 # eigenstack Makefile
 # Usage: make <target>
 
-.PHONY: up down restart logs status backup offsite restore add-service remove-service setup-local update
+.PHONY: verify up down restart logs status backup offsite restore add-service remove-service setup-local update
+
+## Validate the stack config (the agent/CI check; does not touch running services)
+verify:
+	docker compose config --quiet
+	@echo "✅ compose config OK"
 
 ## Start all services
 up:

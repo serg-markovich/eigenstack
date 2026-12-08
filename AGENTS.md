@@ -12,7 +12,7 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 (VPS prod, mkcer
 - Do not run commands that touch the live stack or host (`make up/down/restart/update/backup/offsite/restore`, `docker compose up/down`) unless asked.
 
 ## Commands
-- Validate compose: `docker compose config --quiet`
+- Verify (does not touch running services): `make verify` (`docker compose config --quiet`)
 - Lifecycle: `make up` / `make down` / `make restart` / `make logs` / `make status` / `make update`
 - Backups: `make backup` (local, 7 days) · `make offsite` / `make restore` (restic + B2, needs `/etc/eigenstack/restic.env`)
 - New service scaffold: `make add-service` / `make remove-service`
@@ -29,7 +29,7 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 (VPS prod, mkcer
 - New env var → add it to `.env.example` (name and placeholder only).
 
 ## Done means
-- `docker compose config --quiet` passes.
+- `make verify` passes.
 
 ## Context
 Read `CONTEXT.md` before planning, multi-file changes, or any task touching
@@ -42,5 +42,5 @@ After work that changes state, update §Now / §Next.
 - Docs and commits in English. Conventional Commits (`feat:`, `fix:`, `docs:`, `ci:`, `chore:`).
 - Never read, print, or commit `.env`, keys, or tokens.
 - Small, scoped changes; do not refactor unrelated code.
-- Behavior change → add or update a test; user-visible change → update docs.
+- Behavior change → add or update a test where the repo has tests; user-visible change → update docs.
 - Do not push, merge, tag, or release unless asked. Cloud/remote session: work on a branch, open a PR.
