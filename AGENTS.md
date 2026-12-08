@@ -1,34 +1,46 @@
-# AGENTS.md — Rules & Environment for AI Assistants
+# eigenstack — agent rules
 
-## Tech Stack
-- Docker Compose v2 infra repo: Traefik v3.6.1, docker-socket-proxy, Vaultwarden. No application code, no package manager.
-- Files: YAML (compose + Traefik static/dynamic), Makefile, shell fragments. Target: Ubuntu 24.04 (VPS prod, mkcert local).
+Public repo. Self-hosted cloud on a VPS: Docker Compose v2 with Traefik v3 (auto-TLS),
+docker-socket-proxy, Vaultwarden, n8n; fail2ban + logrotate on the host; restic → Backblaze B2 backups.
+Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 (VPS prod, mkcert locally).
+
+## Never
+- Never commit or read `.env`; never track `traefik/certs/` (acme.json), `backups/`, `logs/`.
+- Never mount `/var/run/docker.sock` anywhere: Docker API only via socket-proxy (`eigen-docker-proxy` network, `internal: true`).
+- Every service keeps `security_opt: - no-new-privileges:true`.
+- Vaultwarden keeps `SIGNUPS_ALLOWED=false`.
+- Do not run commands that touch the live stack or host (`make up/down/restart/update/backup/offsite/restore`, `docker compose up/down`) unless asked.
 
 ## Commands
-| Purpose | Command |
-|---|---|
-| Start / stop stack | `make up` / `make down` |
-| Restart / logs / status | `make restart` / `make logs` / `make status` |
-| Pull images + recreate | `make update` |
-| Local TLS + /etc/hosts (once) | `make setup-local` (requires `mkcert`) |
-| Backup Vaultwarden + n8n volumes | `make backup` (stops both briefly; keeps 7 days) |
-| Offsite push / restore drill | `make offsite` / `make restore` (restic + B2, needs `/etc/eigenstack/restic.env`) |
-| Add / remove new service (interactive) | `make add-service` / `make remove-service` (scaffold + compose validation) |
-| Health check (disk/mem/containers/TLS) | `bash scripts/health-alert.sh` (alerts via `/etc/eigenstack/alert.env`) |
+- Validate compose: `docker compose config --quiet`
+- Lifecycle: `make up` / `make down` / `make restart` / `make logs` / `make status` / `make update`
+- Backups: `make backup` (local, 7 days) · `make offsite` / `make restore` (restic + B2, needs `/etc/eigenstack/restic.env`)
+- New service scaffold: `make add-service` / `make remove-service`
+- Health check: `bash scripts/health-alert.sh` (alerts via `/etc/eigenstack/alert.env`)
 
-## Architecture & Boundaries
-- `docker-compose.yml` — single source of truth: all services, networks, Traefik labels.
-- `traefik/traefik.yml` — static config (entrypoints 80/443, ACME, providers); changes require Traefik restart.
-- `traefik/dynamic/` — dynamic TLS options; hot-reloaded, no restart.
-- `fail2ban/` — host-level jail + filter for dashboard 401s; deployed manually to `/etc/fail2ban/`.
-- `scripts/logrotate-traefik.conf` — host-level logrotate template for access log.
-- `docs/` — host-level setup guides (fail2ban, DNS/TLS). Update when changing related configs.
+## Where things live
+- `docker-compose.yml` — single source of truth: services, networks, Traefik labels.
+- `traefik/traefik.yml` — static config (restart needed); `traefik/dynamic/` — TLS options (hot reload).
+- `fail2ban/`, `scripts/logrotate-traefik.conf` — host-level, deployed manually; guides in `docs/`.
 
-## Hard Rules
-- NEVER commit `.env`. Never track `traefik/certs/` (acme.json), `backups/`, `logs/`.
-- Docker socket only via socket-proxy (`eigen-docker-proxy` network, `internal: true`). Never mount `/var/run/docker.sock` elsewhere.
-- Every service: `security_opt: - no-new-privileges:true`.
-- Vaultwarden: keep `SIGNUPS_ALLOWED=false`.
-- New service: attach `eigen-web` network + Traefik labels (`tls` + `certresolver=le`) + update README.
-- After compose edits: verify with `docker compose config --quiet`.
-- Commits: imperative, purpose-focused (`feat/`, `fix/`, `docs/` branches off main).
+## Code conventions
+- New service: `eigen-web` network + Traefik labels (`tls` + `certresolver=le`) + README entry.
+- Changing fail2ban, DNS, or TLS config → update the matching guide in `docs/`.
+- New env var → add it to `.env.example` (name and placeholder only).
+
+## Done means
+- `docker compose config --quiet` passes.
+
+## Context
+Read `CONTEXT.md` before planning, multi-file changes, or any task touching
+status, roadmap, or past decisions. Skip it for small single-file fixes covered above.
+- §Now / §Next — current state and next steps
+- §Decisions — do not reverse without asking
+After work that changes state, update §Now / §Next.
+
+## Workspace baseline
+- Docs and commits in English. Conventional Commits (`feat:`, `fix:`, `docs:`, `ci:`, `chore:`).
+- Never read, print, or commit `.env`, keys, or tokens.
+- Small, scoped changes; do not refactor unrelated code.
+- Behavior change → add or update a test; user-visible change → update docs.
+- Do not push, merge, tag, or release unless asked. Cloud/remote session: work on a branch, open a PR.
