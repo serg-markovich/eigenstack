@@ -5,14 +5,15 @@ HARDENING — repo work done on branch `chore/hardening` (steps 1–7, 9 below),
 The VPS still runs `731abc8`; everything in §Owner deploy has to be done by the owner (needs sudo/cron).
 
 Defects found by the 2026-12-09 audit and fixed in the branch (verify after deploy):
-- fail2ban banned nothing: bans were applied on `INPUT`/nftables while Docker traffic goes through `FORWARD`
-  → jails now use `iptables-multiport` + `chain = DOCKER-USER`; new `traefik-vaultwarden` jail.
+- fail2ban banned nothing: the nftables ban action errored out (`Failed to execute ban`) and would in any case sit on
+  `INPUT` while Docker traffic goes through `FORWARD` → jails now use `iptables-multiport` + `chain = DOCKER-USER`; new `traefik-vaultwarden` jail.
 - Vaultwarden live sync was broken (`/notifications/hub` → 502, dead port-3012 router) → router removed.
 - `health-alert.sh` had never run (user cron could not write root-owned `logs/`, nor read `alert.env`)
   → root cron, rewritten (Docker down, missing containers, heartbeat, state-change alerts).
 - Backup could leave vaultwarden/n8n stopped on failure → `scripts/backup.sh` with EXIT trap; one root cron.
 - No log rotation / memory limits / healthchecks / HSTS; `latest` tags → fixed in compose + Traefik config.
-- Server facts: Docker 29.7.2, `iptables` is **legacy** (DOCKER-USER lives there), fail2ban 1.0.2,
+- Verified 2026-12-09: dashboard jail bans via `DOCKER-USER` (live test from a phone: page unreachable). `traefik-vaultwarden` jail also confirmed by the owner (6 wrong logins → banned). `f2b-*` chains appear lazily on first ban.
+- Server facts: virtualization is **openvz** (iptables works), Docker 29.7.2, `iptables` is **legacy** (DOCKER-USER lives there), fail2ban 1.0.2,
   4 GB RAM / no swap, disk 8%. n8n uses ~270 MB, others ~30 MB.
 
 ## Owner deploy (run in this order after merging the branch)

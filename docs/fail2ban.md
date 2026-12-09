@@ -26,15 +26,28 @@ backend = auto
 
 ## Why `chain = DOCKER-USER`
 
-Traffic to Docker-published ports (80/443) is DNAT'ed and routed through the `FORWARD` chain, never `INPUT`. Ubuntu's default `banaction = nftables` (from `defaults-debian.conf`) and the plain iptables default (`chain = INPUT`) therefore ban **nothing** for container traffic — the jail counts failures and reports bans, but the IP keeps connecting. The jails here override this with `banaction = iptables-multiport` + `chain = DOCKER-USER`, which Docker evaluates first for forwarded packets.
+Traffic to Docker-published ports (80/443) is DNAT'ed and routed through the `FORWARD` chain, never `INPUT`. Ubuntu's default `banaction = nftables` (from `defaults-debian.conf`) and the plain iptables default (`chain = INPUT`) therefore ban **nothing** for container traffic — the jail counts failures and reports bans, but the IP keeps connecting. (On the reference VPS the stock nftables action additionally failed outright: `add rule inet f2b-table ... @addr-set-...` → `No such file or directory`, logged as `Failed to execute ban`.) The jails here override this with `banaction = iptables-multiport` + `chain = DOCKER-USER`, which Docker evaluates first for forwarded packets.
+
+Good to know:
+- The `f2b-<jail>` chain and its `DOCKER-USER` jump are created **lazily, on the first ban**. Right after start `iptables -S | grep f2b` is empty — that is normal. Prove the mechanism with a harmless test ban (see below).
+- A ban blocks the IP on ports 80/443 for **all** hosts (dashboard, vault, n8n), whichever jail triggered it.
+- Traefik logs in its container's `TZ`; if the host is in another timezone fail2ban warns `Detected a log entry 1h after the current time` but still counts the entry. Silence it with `timedatectl set-timezone <TZ>` on the host.
 
 ## Start and verify
 
 ```bash
-sudo systemctl enable --now fail2ban      # after changes: sudo fail2ban-client reload
+sudo systemctl enable --now fail2ban      # after changes: sudo fail2ban-client reload (or restart)
 sudo fail2ban-client status traefik-dashboard
 sudo fail2ban-client status traefik-vaultwarden
-sudo iptables -S DOCKER-USER              # expect: -A DOCKER-USER -p tcp -m multiport --dports 80,443 -j f2b-traefik-*
+sudo iptables -S DOCKER-USER              # after the first ban: -A DOCKER-USER -p tcp -m multiport --dports 80,443 -j f2b-traefik-*
+```
+
+Mechanism check without waiting for an attacker (203.0.113.9 is a documentation address, nobody owns it):
+
+```bash
+sudo fail2ban-client set traefik-dashboard banip 203.0.113.9
+sudo iptables -S f2b-traefik-dashboard    # expect: -s 203.0.113.9/32 -j REJECT
+sudo fail2ban-client set traefik-dashboard unbanip 203.0.113.9
 ```
 
 Report fields: `Total failed` = matched events; `Total banned` = bans applied (not proof that traffic is blocked — see live test). Defaults: 5 failures in 10 min → 1 h ban.
