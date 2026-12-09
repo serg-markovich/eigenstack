@@ -9,7 +9,9 @@ Verified on the VPS (2026-12-09):
 - Root cron: `backup.sh` 03:00 (volumes auto-discovered → local tar → restic B2 → healthchecks), `backup.sh test` monthly (1st, 04:00),
   `health-alert.sh` every 10 min. No user cron jobs.
 - Backups (2026-12-09): `sudo make restore-test` passed on the VPS (n8n + vaultwarden restored, SQLite ok, both healthy; ~70 s).
-  Third healthchecks check `HEALTHCHECKS_RESTORE_URL` (31 d / 2 d grace) lives in `/etc/eigenstack/restic.env`.
+  Third healthchecks check `HEALTHCHECKS_RESTORE_URL` (31 d / 2 d grace) lives in `/etc/eigenstack/restic.env`
+  (it was missing there until 2026-12-09; first ping confirmed after the fix — an unset URL used to be silent).
+- Rehearsal done: `restore-test` on `main` (vaultwarden 1.37.5 image on a restored copy) passed — SQLite ok, healthy. Running stack is still on the old tags.
 - Alerts: own Telegram bot (details from `health-alert.sh`) + healthchecks.io via HealthChecksBot
   (checks `eigenstack-backup` 1 d / 2 h grace, `eigenstack-host` 10 min / 20 min grace).
 - Host audit (`sudo make host-audit`, 2026-12-09): no ❌, no ⚠️. `deploy` account removed (unused); `apt upgrade` done (incl. docker-ce 29.10).
@@ -30,7 +32,7 @@ Planned work is split into **numbered sessions** below. One session = one conver
 5. Done = owner confirmed the deploy (never close a session block before that). Then: delete the session block, update §Now, CHANGELOG `[Unreleased]`, README if user-visible.
 
 ## Next
-- [ ] **GitHub:** delete any Actions secret / deploy key that belonged to the removed `deploy` account (Settings → Secrets, Deploy keys).
+- (nothing open outside the planned sessions)
 
 ## Session 1 — dependencies (Dependabot; owner deploys each step)
 - Open PRs, one by one, never blind-merge: #4 vaultwarden 1.37.5 (patch, safe) · #3 traefik v3.8.0 (minor) ·

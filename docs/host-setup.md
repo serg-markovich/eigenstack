@@ -15,6 +15,11 @@ sudo usermod -aG docker "$(id -un)"                    # log out/in afterwards
 git clone https://github.com/serg-markovich/eigenstack.git && cd eigenstack
 ```
 
+> Clone over **HTTPS** and keep it that way: the repo is public and the server only ever runs `git pull`, so no GitHub
+> credential (SSH key, token, deploy key) has to live on the VPS. Check: `git remote -v` shows `https://`.
+> Push from your own machine, never from the server. If you ever need a push from the VPS, create a dedicated deploy key
+> for this repository only and document why.
+
 > Membership in the `docker` group is **root-equivalent**. Keep it to admin accounts only.
 > Check: `getent group docker` — every member listed must be intentional. `make host-audit` also lists every account with a login
 > shell, its SSH key fingerprints, and warns about accounts without sudo (leftover CI/deploy users) — remove them:
@@ -90,7 +95,9 @@ sudo install -m 600 /dev/null /etc/eigenstack/alert.env    # TG_BOT_TOKEN, TG_CH
 ```
 
 Contents: see README "Offsite" and "Monitoring". `.env` in the repo holds the app secrets and is never committed.
-Check: `sudo stat -c '%a %U' /etc/eigenstack /etc/eigenstack/*` → `700 root`, `600 root`.
+Check: `sudo stat -c '%a %U' /etc/eigenstack /etc/eigenstack/*` → `700 root`, `600 root`. `make host-audit` also fails on any
+stray `*.env` copy inside the repo directory (accidental-commit risk) and on a repo `.env` that is not `600`.
+It also checks that the expected variable names are set in `restic.env` / `alert.env` (names only; values are never read).
 
 ## 7. Scheduled jobs (root cron)
 

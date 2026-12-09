@@ -4,6 +4,7 @@ backups/
 logs/
 restore-test/
 .vscode/
+*.env
 .env.*
 !.env.example
 .claude/settings.local.json

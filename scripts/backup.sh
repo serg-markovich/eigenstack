@@ -40,9 +40,13 @@ load_env() {
     set +a
 }
 
-# ping_hc <base-url> <suffix>   (no URL configured -> no-op; never fails the caller)
+# ping_hc <base-url> <suffix>   (no URL configured -> warning on success pings, never fails the caller)
 ping_hc() {
-    [ -z "${1:-}" ] && return 0
+    if [ -z "${1:-}" ]; then
+        # success pings only: a silently unset URL means the check never turns green
+        [ -z "${2:-}" ] && log "WARN: healthchecks URL not set — success ping skipped"
+        return 0
+    fi
     curl -fsS -m 10 "${1}${2:-}" >/dev/null 2>&1 || true
 }
 
