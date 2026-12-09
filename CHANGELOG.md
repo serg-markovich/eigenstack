@@ -3,6 +3,7 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+- n8n `1.123.102 → 3.6.0` as a fresh install (instance was unused; old volume kept only in the backup). 3.x defaults: task runners, `$env` blocked in Code, Execute Command disabled, CSP enforced.
 - Images: traefik `v3.6.1 → v3.8.0`, vaultwarden `1.37.2 → 1.37.5` (deployed 2026-12-09, `make smoke` green).
 - New `make smoke` (`scripts/smoke.sh`): read-only post-update check — running image = compose tag, healthy, 0 restarts, log errors, HTTPS/cert/redirect per host, Traefik 5xx, fail2ban log format. `docs/updating.md` uses it instead of manual `curl`/log reading.
 - socket-proxy pinned to `3.4@sha256:…` (upstream deprecated versioned tags after `v0.5.0`; `3.4` is a weekly rebuild on haproxy 3.4). Same env API; ACLs re-tested (allowed: version/containers/networks/events; denied: images/volumes/info/POST).
