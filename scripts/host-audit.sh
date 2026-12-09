@@ -5,7 +5,6 @@
 # Exit code: 1 if any ❌, else 0.
 set -uo pipefail
 
-ROOT="${STACK_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
 SECRETS_DIR="${SECRETS_DIR:-/etc/eigenstack}"
 fails=0
 warns=0
@@ -21,15 +20,32 @@ if [ "$(id -u)" -ne 0 ] && [ -z "${HOST_AUDIT_ALLOW_NONROOT:-}" ]; then
     exit 2
 fi
 
-# --- 1. docker group ---------------------------------------------------------
-section "1. Docker group (root-equivalent)"
+# --- 1. Accounts, SSH keys, docker group -------------------------------------
+section "1. Accounts and Docker group (docker = root-equivalent)"
+sudo_members=$(getent group sudo | cut -d: -f4)
+while IFS=: read -r user _ uid _ _ home shell; do
+    case "$shell" in */nologin|*/false|"") continue ;; esac
+    [ "$uid" -ge 1000 ] || continue   # root login is covered by the sshd checks
+    keys=0; ak="$home/.ssh/authorized_keys"
+    if [ -r "$ak" ]; then
+        keys=$(ssh-keygen -lf "$ak" 2>/dev/null | wc -l)
+        ssh-keygen -lf "$ak" 2>/dev/null | awk -v u="$user" '{print "   key " u ": " $2 " " $3}'
+    fi
+    if [[ ",$sudo_members," == *",$user,"* ]]; then
+        ok "account $user: admin (sudo), $keys SSH key(s)"
+    else
+        warn "account $user has a login shell but no sudo ($keys SSH key(s)) — still needed? (gpasswd -d $user docker; usermod -L -s /usr/sbin/nologin $user)"
+    fi
+done < <(getent passwd)
 members=$(getent group docker | cut -d: -f4)
 if [ -z "$members" ]; then
     warn "docker group is empty or missing"
-elif [ "$(tr ',' '\n' <<<"$members" | wc -l)" -gt 1 ]; then
-    warn "docker group members: $members — confirm every one is an admin account"
 else
-    ok "docker group has one member: $members"
+    bad_members=""
+    for m in ${members//,/ }; do
+        [[ ",$sudo_members," == *",$m,"* ]] || bad_members="$bad_members $m"
+    done
+    if [ -z "$bad_members" ]; then ok "docker group members are all admins: $members"; else warn "docker group has non-sudo member(s):$bad_members"; fi
 fi
 
 # --- 2. sshd -----------------------------------------------------------------
@@ -80,6 +96,11 @@ if dpkg -s unattended-upgrades 2>/dev/null | grep -q '^Status: install ok instal
 else
     bad "unattended-upgrades not installed"
 fi
+
+section "4b. Pending updates and reboot"
+if [ -f /var/run/reboot-required ]; then warn "reboot required (/var/run/reboot-required)"; else ok "no reboot pending"; fi
+pending=$(apt-get -s upgrade 2>/dev/null | grep -c '^Inst')
+if [ "$pending" -gt 0 ]; then warn "$pending package(s) upgradable (sudo apt upgrade)"; else ok "no pending package updates"; fi
 
 # --- 5. fail2ban -------------------------------------------------------------
 section "5. fail2ban"

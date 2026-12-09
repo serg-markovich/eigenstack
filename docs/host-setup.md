@@ -16,7 +16,9 @@ git clone https://github.com/serg-markovich/eigenstack.git && cd eigenstack
 ```
 
 > Membership in the `docker` group is **root-equivalent**. Keep it to admin accounts only.
-> Check: `getent group docker` — every member listed must be intentional.
+> Check: `getent group docker` — every member listed must be intentional. `make host-audit` also lists every account with a login
+> shell, its SSH key fingerprints, and warns about accounts without sudo (leftover CI/deploy users) — remove them:
+> `gpasswd -d <user> docker; usermod -L -s /usr/sbin/nologin <user>`, later `userdel -r <user>`.
 
 ## 2. SSH: keys only, no root
 
@@ -59,7 +61,7 @@ sudo dpkg-reconfigure -plow unattended-upgrades      # answer "Yes" → writes 2
 
 Security patches install daily; no automatic reboot by default. Containers use `restart: unless-stopped`,
 so a manual reboot brings the stack back by itself.
-Check: `cat /etc/apt/apt.conf.d/20auto-upgrades` (both values `"1"`); `sudo unattended-upgrade --dry-run -d | tail -3`.
+Check: `make host-audit` warns about a pending reboot and upgradable packages. `cat /etc/apt/apt.conf.d/20auto-upgrades` (both values `"1"`); `sudo unattended-upgrade --dry-run -d | tail -3`.
 
 ## 5. fail2ban
 
