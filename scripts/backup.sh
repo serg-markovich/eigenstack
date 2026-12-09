@@ -148,16 +148,16 @@ cmd_run() {
 }
 
 # --- offsite -----------------------------------------------------------------
+# `&&`, not two lines: callers may use `restic_push || …`, which turns off set -e inside the function
 restic_push() {
-    restic backup "$BACKUP_DIR" "$ROOT/.env"
-    restic forget --keep-daily 7 --keep-weekly 5 --keep-monthly 6 --prune
+    restic backup "$BACKUP_DIR" "$ROOT/.env" \
+        && restic forget --keep-daily 7 --keep-weekly 5 --keep-monthly 6 --prune
 }
 
 cmd_offsite() {
     load_env
     command -v restic >/dev/null || die "restic is not installed"
-    trap 'ping_hc "${HEALTHCHECKS_URL:-}" "/fail"' ERR
-    restic_push
+    restic_push || { ping_hc "${HEALTHCHECKS_URL:-}" "/fail"; die "offsite upload failed"; }
     ping_hc "${HEALTHCHECKS_URL:-}" ""
     log "Offsite backup done."
 }

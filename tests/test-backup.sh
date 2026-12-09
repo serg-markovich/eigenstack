@@ -107,6 +107,24 @@ case_run_no_env() {
     expect "nothing stopped or uploaded" [ ! -s "$CALLS" ]
 }
 
+case_offsite_ok() {
+    setup
+    local rc=0; bash "$R/scripts/backup.sh" offsite >"$T/out" 2>&1 || rc=$?
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "upload then retention" before "$CALLS" '^restic backup' '^restic forget'
+    expect "nothing stopped" has_not "$CALLS" '^docker'
+    expect "success ping" has "$CALLS" '^curl .* https://hc.test/backup$'
+}
+
+case_offsite_fails() {
+    setup
+    local rc=0; RESTIC_BACKUP_RC=1 bash "$R/scripts/backup.sh" offsite >"$T/out" 2>&1 || rc=$?
+    expect "exit non-zero" [ "$rc" -ne 0 ]
+    expect "no prune after a failed upload" has_not "$CALLS" '^restic forget'
+    expect "fail ping" has "$CALLS" '^curl .* https://hc.test/backup/fail$'
+    expect "no success ping" has_not "$CALLS" 'https://hc.test/backup$'
+}
+
 case_restore_test_ok() {
     setup
     mkdir -p "$R/restore-test/run-old"
@@ -165,6 +183,8 @@ run_case "run: stop → archive → start → upload → ping" case_run_ok
 run_case "run: archive fails → services restarted, /fail" case_run_archive_fails
 run_case "run: restic fails → /fail, no success ping" case_run_restic_fails
 run_case "run: no restic.env → nothing stopped" case_run_no_env
+run_case "offsite: upload → retention → ping" case_offsite_ok
+run_case "offsite: restic fails → /fail, no prune" case_offsite_fails
 run_case "test: isolated copies, newest archives, cleanup" case_restore_test_ok
 run_case "test: corrupt SQLite → /fail, cleanup" case_restore_test_corrupt
 run_case "test: container not running → /fail" case_restore_test_crashloop
