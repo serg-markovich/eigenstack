@@ -44,7 +44,13 @@ Planned work is split into **numbered sessions** below. One session = one conver
 - Open PRs, one by one, never blind-merge: #4 vaultwarden 1.37.5 (patch, safe) · #3 traefik v3.8.0 (minor) ·
   #5 actions/checkout v7 · #6 socket-proxy `v0.5.0 → 3.4` (odd tag jump — verify upstream first) ·
   #7 n8n `1.123 → 3.5` (two majors — own plan: backup + restore-test first, read release notes, step through 2.x).
-- Per bump: `make verify`, backup, `make update`, health check. Add `dependabot.yml` ignore for n8n majors.
+- Procedure per image bump (rule in AGENTS.md §Dependabot PRs), owner on the VPS:
+  1. Release notes read; CI on the PR green.
+  2. `git fetch && git checkout dependabot/<branch>`; stateful image (n8n, vaultwarden) → `sudo make restore-test` first.
+  3. `sudo make backup` → `make update` → `make status` (all `healthy`) + real request (Traefik: both sites; n8n `/healthz`).
+  4. OK → merge the PR on GitHub, `git checkout main && git pull`. Broken → `git checkout main && make update`; data problem → restore from backup.
+  CI-only bump (#5): CI green → merge, nothing on the VPS.
+- Order: #4 → #5 → #3, then #6 (verify the tag jump upstream first), then #7 as its own plan. Add `dependabot.yml` ignore for n8n majors.
 
 ## Session 5 — CI and tests (code)
 - `shellcheck scripts/*.sh` already runs in CI (`ci.yml`); keep it clean locally with `pip install shellcheck-py`.

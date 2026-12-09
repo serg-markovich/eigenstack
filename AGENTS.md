@@ -28,6 +28,15 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 - Changing fail2ban, DNS, or TLS config → update the matching guide in `docs/`.
 - New env var → add it to `.env.example` (name and placeholder only).
 
+## Dependabot PRs
+- Merging a PR does not deploy. The owner deploys: `git pull` + `make update`.
+- CI-only bumps (github-actions): CI green → merge.
+- Image bumps: read the release notes; CI green; then on the VPS check out the PR branch.
+  Stateful images (n8n, vaultwarden): run `sudo make restore-test` on the branch first (it runs the new image on a copy of real data).
+  Then backup → `make update` → services `healthy` AND a real request works (Traefik: both sites) → merge → back to `main`.
+- Major versions (n8n) and socket-proxy: own plan in CONTEXT.md, step by step, never several at once.
+- Rolling back an image does not roll back data; the backup is the way back.
+
 ## Done means
 - `make verify` passes.
 
