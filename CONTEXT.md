@@ -9,7 +9,8 @@ Verified on the VPS (2026-12-09):
 - Root cron: `backup.sh` 03:00 (local tar → restic B2 → healthchecks), `health-alert.sh` every 10 min. No user cron jobs.
 - Alerts: own Telegram bot (details from `health-alert.sh`) + healthchecks.io via HealthChecksBot
   (checks `eigenstack-backup` 1 d / 2 h grace, `eigenstack-host` 10 min / 20 min grace).
-- Host (read-only snapshot 2026-12-09): SSH keys-only + no root ✅, UFW active ✅, unattended-upgrades ❌, sshd jail on nftables ⚠️ — see §Next.
+- Host audit (`sudo make host-audit`, 2026-12-09): all ✅ except `X11Forwarding yes`, unattended-upgrades missing, sshd jail on nftables
+  (fixes in §Next); ⚠️ docker group also has `deploy` — owner to confirm.
 - Host facts: openvz, Docker 29.7.2, `iptables` legacy (`f2b-*` chains appear lazily on first ban), fail2ban 1.0.2,
   4 GB RAM / no swap, disk 8%; n8n ~270 MB, others ~30 MB. Host TZ is UTC, Traefik logs in Europe/Berlin
   (harmless fail2ban warning; fix with `timedatectl set-timezone Europe/Berlin` if wanted).
@@ -42,11 +43,6 @@ Planned work is split into **numbered sessions** below. One session = one conver
   n8n gets `N8N_ENCRYPTION_KEY` from the restored `.env`) → wait for health (+ SQLite `integrity_check`) → tear down →
   ping a 3rd healthchecks check; monthly root cron. Replaces the manual restore drill.
 - Tests: mocked docker/restic locally (as for backup.sh), shellcheck, `make verify`; owner: `sudo make restore-test` once.
-
-## Session 2 — host audit (code; owner runs one `sudo` check)
-- `scripts/host-audit.sh` (read-only, `sudo`): checks every "Check:" line of `docs/host-setup.md` — sshd -T values,
-  UFW, only Traefik publishes ports, unattended-upgrades, fail2ban jails + actions, `/etc/eigenstack` perms, root cron,
-  logrotate, docker group members. Output: ✅/❌ per item, exit 1 on any ❌. `make host-audit`.
 
 ## Session 3 — first-run wizard `make init` (code; owner answers the prompts once)
 - Interactive `scripts/init.sh`: asks base domain, ACME email, TZ, dashboard user + password; derives hosts
