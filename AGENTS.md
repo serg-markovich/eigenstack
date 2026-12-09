@@ -53,4 +53,6 @@ After work that changes state, update §Now / §Next and remove the finished ses
 - Never read, print, or commit `.env`, keys, or tokens.
 - Small, scoped changes; do not refactor unrelated code.
 - Behavior change → add or update a test where the repo has tests; user-visible change → update docs.
+- Keep docs true to the code: when a change makes README, `docs/`, `.env.example` or CONTEXT.md stale, fix them in the same
+  commit (grep for the old name/value). Do not document planned work as done; remove finished items instead of leaving them.
 - Do not push, merge, tag, or release unless asked. Cloud/remote session: work on a branch, open a PR.

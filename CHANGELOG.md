@@ -3,6 +3,7 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+- Added `LICENSE` (MIT), `SECURITY.md` (private vulnerability reporting) and `docs/updating.md` (Dependabot PR handling, update, rollback).
 - New `make host-audit` (`scripts/host-audit.sh`, run with `sudo`): read-only check of every "Check:" in `docs/host-setup.md` (sshd, UFW, published ports, unattended-upgrades, fail2ban jails/actions, `/etc/eigenstack` perms, root cron, logrotate); ✅/❌/⚠️ per item, exit 1 on any ❌. Also lists login accounts with SSH key fingerprints, warns about non-sudo accounts / docker-group members, pending reboot, upgradable packages, and unexpected public listening ports.
 - `backup.sh` discovers named volumes + owning services from `docker compose config` (opt-out label `eigenstack.backup=false`); archives are named `<volume>-<ts>.tar`. `add-service`/`remove-service` no longer touch backups.
 - `restic-offsite.sh` and `restic-restore.sh` merged into `backup.sh` subcommands (`run | offsite | restore | test`); `make backup/offsite/restore` unchanged.

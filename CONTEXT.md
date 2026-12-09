@@ -36,7 +36,7 @@ Planned work is split into **numbered sessions** below. One session = one conver
 - Open PRs, one by one, never blind-merge: #4 vaultwarden 1.37.5 (patch, safe) · #3 traefik v3.8.0 (minor) ·
   #5 actions/checkout v7 · #6 socket-proxy `v0.5.0 → 3.4` (odd tag jump — verify upstream first) ·
   #7 n8n `1.123 → 3.5` (two majors — own plan: backup + restore-test first, read release notes, step through 2.x).
-- Procedure per image bump (rule in AGENTS.md §Dependabot PRs), owner on the VPS:
+- Procedure per image bump: `docs/updating.md` (rule in AGENTS.md §Dependabot PRs). Summary, owner on the VPS:
   1. Release notes read; CI on the PR green.
   2. `git fetch && git checkout dependabot/<branch>`; stateful image (n8n, vaultwarden) → `sudo make restore-test` first.
   3. `sudo make backup` → `make update` → `make status` (all `healthy`) + real request (Traefik: both sites; n8n `/healthz`).
@@ -57,7 +57,6 @@ Planned work is split into **numbered sessions** below. One session = one conver
 - Goal: zero personal values anywhere in the repo; a new user gets a working `.env` without reading every comment.
 
 ## Later
-- Add a `LICENSE` file (README says MIT, file is missing) — needs a copyright holder line, owner decides the name.
 - SSO (Authelia, forward-auth) — **trigger: first new service without its own auth, or n8n back in active use.**
   Today it would only add 2FA to the Traefik dashboard, Vaultwarden `/admin` and a 2nd layer before the n8n UI;
   Vaultwarden API/clients and n8n webhooks must bypass it anyway. Light setup: file users + SQLite + TOTP/WebAuthn.
