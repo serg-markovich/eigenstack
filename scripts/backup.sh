@@ -240,6 +240,14 @@ cmd_test() {
     lock
     trap test_cleanup EXIT
 
+    # leftovers of a run that died without its EXIT trap (SIGKILL, lost session): safe to remove, the lock excludes a parallel run
+    local stale
+    for stale in $(docker ps -a --filter label=com.docker.compose.project --format '{{.Label "com.docker.compose.project"}}' | grep '^eigenrt-' | sort -u); do
+        log "removing leftover restore-test project $stale"
+        docker compose -p "$stale" down -v --remove-orphans >/dev/null 2>&1 || true
+    done
+    rm -rf "$ROOT"/restore-test/run-*
+
     TEST_PROJECT="eigenrt-$(date +%Y%m%d%H%M%S)"
     mkdir -p "$ROOT/restore-test"
     TEST_WORK="$(mktemp -d "$ROOT/restore-test/run-XXXXXX")"
