@@ -31,10 +31,12 @@ logs:
 status:
 	docker compose ps
 
-## Pull latest images
+## Pull pinned images, recreate changed services, delete images no container uses
+## (old versions are never removed by Docker; n8n alone is ~2 GB per version)
 update:
 	docker compose pull
 	docker compose up -d
+	docker image prune -af
 
 ## Backup Vaultwarden + n8n volumes, then push offsite (see scripts/backup.sh)
 ## Run with sudo — needs /etc/eigenstack/restic.env. Services are stopped briefly.
