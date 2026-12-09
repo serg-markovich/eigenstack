@@ -5,6 +5,7 @@
 # Exit code: 1 if any ❌, else 0.
 set -uo pipefail
 
+STACK_DIR="${STACK_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
 SECRETS_DIR="${SECRETS_DIR:-/etc/eigenstack}"
 fails=0
 warns=0
@@ -147,6 +148,13 @@ if [ -d "$SECRETS_DIR" ]; then
     done
 else
     bad "$SECRETS_DIR missing"
+fi
+# Secrets belong in .env (this repo dir, 600) or /etc/eigenstack — a stray copy here risks an accidental commit.
+stray=$(find "$STACK_DIR" -maxdepth 2 \( -name '*.env' -o -name '.env.*' \) ! -name '.env' ! -name '.env.example' ! -path '*/.git/*' 2>/dev/null)
+if [ -z "$stray" ]; then ok "no stray env files in the repo directory"; else bad "stray env file(s) in the repo dir (move to $SECRETS_DIR or delete): $(tr '\n' ' ' <<<"$stray")"; fi
+if [ -f "$STACK_DIR/.env" ]; then
+    got=$(stat -c '%a' "$STACK_DIR/.env")
+    case "$got" in 600|400) ok ".env mode $got" ;; *) bad ".env mode is $got (want 600: chmod 600 .env)" ;; esac
 fi
 
 # --- 7. cron -----------------------------------------------------------------
