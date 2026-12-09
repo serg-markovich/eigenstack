@@ -120,6 +120,23 @@ Match the host to `TZ` in `.env`, so fail2ban stops warning about "log entry 1h 
 sudo timedatectl set-timezone Europe/Berlin && sudo systemctl restart fail2ban
 ```
 
+## 10. Deploys: manual by design
+
+Updates are pulled by hand: `git pull`, review, `sudo make backup`, `make update`. Auto-deploy from GitHub Actions
+(push to `main` → SSH into the VPS) is possible but **not recommended** here:
+
+- The CI key must log in as a user that can run Docker. `docker` group = root-equivalent, so a leaked secret,
+  a compromised third-party action or a bad workflow change means full control of the server.
+- The runner connects from changing cloud IPs, so SSH has to stay open to the world (more brute-force noise).
+- Nothing takes a backup before a risky bump (e.g. an n8n major) or checks health afterwards.
+- A public repo makes workflow mistakes visible to everyone.
+
+If you still want it: dedicated non-admin user, key restricted in `authorized_keys` with `command="..."` to one
+deploy script, no `docker` group membership beyond what that script needs (prefer a socket-proxy-style limited API),
+secret scoped to a protected `production` environment with required reviewer, `make backup` before `make update`.
+A lighter alternative is a timer on the VPS that only **notifies** (Telegram) about new commits on `main`.
+Remove stale CI users and keys: `getent group docker`, `~/.ssh/authorized_keys` of every account.
+
 ## Reference VPS state (2026-12-09)
 
 | Item | State |

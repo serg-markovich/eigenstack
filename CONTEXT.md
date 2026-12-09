@@ -76,3 +76,5 @@ Planned work is split into **numbered sessions** below. One session = one conver
 - 2026-12-09: host jobs run from **root** cron (need `/etc/eigenstack/*` and root-owned `logs/`).
 - 2026-12-09: keep Vaultwarden (not used yet, vault empty); prefer fewer moving parts; lightweight monitoring
   (healthchecks + Telegram); external uptime monitoring deferred (see Later).
+- 2026-12-09: deploys stay manual (`git pull` + `make update` over SSH); no push-triggered auto-deploy. The leftover `deploy` account
+  (key `github-actions-deploy`, docker group) is being removed. Alternative if wanted: a timer that only *notifies* about new commits on `main`.
