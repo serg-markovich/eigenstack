@@ -11,6 +11,8 @@ Self-hosted personal cloud via Docker Compose; single `.env` configures everythi
 - n8n — workflow automation (own user management; webhook host is public by design).
 - Host-level fail2ban + logrotate — dashboard and Vaultwarden brute-force protection, log retention.
 
+`make update` pulls the pinned images, recreates changed services and deletes images no container uses.
+
 ## Quick Start
 ```bash
 git clone https://github.com/serg-markovich/eigenstack.git && cd eigenstack
@@ -24,7 +26,7 @@ make up                # requires ports 80/443 public + DNS pointing at server
 - Auto-TLS via Let's Encrypt production CA; permanent HTTP→HTTPS redirect.
 - Dashboard behind basic auth; 401s logged (`addInternals`); fail2ban bans dashboard and Vaultwarden brute-force in `DOCKER-USER` (5 fails / 10 min → 1 h ban).
 - Backups: `sudo make backup` — full volumes (vaultwarden, n8n), 7-day local retention, offsite via restic → B2, one root cron (03:00).
-- Access-log rotation via host logrotate template (`scripts/logrotate-traefik.conf`).
+- Disk hygiene: container logs rotated by Docker (`x-logging`); host logs (Traefik access log, `alert.log`, `backup.log`) via `scripts/logrotate-eigenstack.conf` → `/etc/logrotate.d/eigenstack`; `make update` prunes unused images.
 
 ### Known gaps
 - No external uptime check — deferred until n8n automations/public webhooks are in active use (internal checks cover containers, host, backups, TLS).

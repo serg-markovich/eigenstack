@@ -3,6 +3,8 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+- `make update` now runs `docker image prune -af` (old image versions were never removed).
+- logrotate template renamed to `scripts/logrotate-eigenstack.conf`; also rotates `logs/alert.log` and `backups/backup.log`.
 
 ## [1.2.0] - 2026-12-09
 Hardening release after a full audit; deployed and verified on the VPS.

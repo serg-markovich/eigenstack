@@ -21,7 +21,7 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 ## Where things live
 - `docker-compose.yml` — single source of truth: services, networks, Traefik labels.
 - `traefik/traefik.yml` — static config (restart needed); `traefik/dynamic/` — TLS options (hot reload).
-- `fail2ban/`, `scripts/logrotate-traefik.conf` — host-level, deployed manually; guides in `docs/`.
+- `fail2ban/`, `scripts/logrotate-eigenstack.conf` — host-level, deployed manually; guides in `docs/`.
 
 ## Code conventions
 - New service: `eigen-web` network + Traefik labels (`tls` + `certresolver=le`) + README entry.
