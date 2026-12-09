@@ -2,7 +2,7 @@
 # Interactive removal of a Compose service from this stack.
 # Removes the service block from docker-compose.yml, its volume declaration
 # (if unused elsewhere) and the env hint from .env.example. Never touches
-# .env, scripts/backup.sh, or live data — volume deletion is manual.
+# .env or live data — volume deletion is manual.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -58,9 +58,6 @@ env_var="$(echo "$name" | tr '[:lower:]-' '[:upper:]_')_HOST"
 sed -i "\|^# $env_var=|d" "$ENV_EXAMPLE"
 
 # --- reminders for the operator
-if grep -q "$name" "$ROOT/scripts/backup.sh" 2>/dev/null; then
-    echo "NOTE: '$name' is still referenced in scripts/backup.sh (SERVICES/VOLUMES) — clean it up."
-fi
 echo "NOTE: remove '$env_var' from .env on the server manually."
 
 docker compose -f "$COMPOSE" config --quiet
