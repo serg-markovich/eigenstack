@@ -9,7 +9,7 @@ Verified on the VPS (2026-12-09):
 - fail2ban: `traefik-dashboard` + `traefik-vaultwarden` ban in `DOCKER-USER` — live-tested from a phone (site unreachable).
 - Root cron: `backup.sh` 03:00 (volumes auto-discovered → local tar → restic B2 → healthchecks), `backup.sh test` monthly (1st, 04:00),
   `health-alert.sh` every 10 min. No user cron jobs.
-- Backups (2026-12-09): `sudo make restore-test` passed on the VPS (n8n + vaultwarden restored, SQLite ok, both healthy; ~70 s).
+- Backups (2026-12-09 16:44 UTC): `sudo make restore-test` passed on the n8n 3.6.0 snapshot (n8n + vaultwarden restored, SQLite ok, both healthy; ~75 s).
   Third healthchecks check `HEALTHCHECKS_RESTORE_URL` (31 d / 2 d grace) lives in `/etc/eigenstack/restic.env`
   (it was missing there until 2026-12-09; first ping confirmed after the fix — an unset URL used to be silent).
 - Updates 2026-12-09: all via `make smoke` (all ✅). n8n: old 1.x volume only in backup snapshot `a856b823`.
@@ -34,7 +34,7 @@ Planned work is split into **numbered sessions** below. One session = one conver
 5. Done = owner confirmed the deploy (never close a session block before that). Then: delete the session block, update §Now, CHANGELOG `[Unreleased]`, README if user-visible.
 
 ## Next
-- Confirm `sudo make restore-test` passes on a 3.x snapshot (a run from 16:16 UTC left `eigenrt-20261209161656` behind; fixed in `fix/restore-test-leftovers`).
+- After `fix/restore-test-leftovers` is merged: next `restore-test` removes the leftover `eigenrt-20261209161656` (from an aborted 16:16 UTC run).
 - n8n when used: external task-runner container (internal mode deprecated), optional free community license key (Settings → Usage and plan).
 
 ## Session 2 — CI and tests (code)
