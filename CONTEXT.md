@@ -14,6 +14,17 @@ Verified on the VPS (2026-12-09):
   4 GB RAM / no swap, disk 8%; n8n ~270 MB, others ~30 MB. Host TZ is UTC, Traefik logs in Europe/Berlin
   (harmless fail2ban warning; fix with `timedatectl set-timezone Europe/Berlin` if wanted).
 
+## How to work (read first)
+Planned work is split into **numbered sessions** below. One session = one conversation, done in order
+(Session 1 → 2 → 3) unless the owner picks another. Within a session:
+1. Read the session block + §Decisions. If a fact on the server contradicts the plan → stop and ask.
+2. Branch `<type>/<topic>` from `main`. Small steps; after each: `make verify`, `shellcheck scripts/*.sh`, tests
+   (mock `docker`/`restic`/`curl` in the scratchpad), commit (Conventional Commits).
+3. Server: read-only over SSH only (command given by the owner in-session; never write host/IP/key into the repo).
+   Anything with `sudo`, cron, or the live stack goes into an **Owner deploy** block of ready-to-paste commands.
+4. No push / merge / tag — give the owner the commands. Never read `.env`, `/etc/eigenstack/*`, `backups/`.
+5. Done = owner confirmed the deploy. Then: delete the session block, update §Now, CHANGELOG `[Unreleased]`, README if user-visible.
+
 ## Next
 - [ ] **Host fixes (owner, ~10 min, commands in `docs/host-setup.md`):** install unattended-upgrades (§4, not installed);
   copy `fail2ban/jail.d/sshd.conf` + restart fail2ban (§5, stock nftables action fails on this OpenVZ host);
@@ -21,14 +32,6 @@ Verified on the VPS (2026-12-09):
 - [ ] **Dependabot PRs** — one by one, never blind-merge: #4 vaultwarden 1.37.5 (patch, safe) · #3 traefik v3.8.0 (minor) ·
   #5 actions/checkout v7 · #6 socket-proxy `v0.5.0 → 3.4` (odd tag jump — verify upstream first) ·
   #7 n8n `1.123 → 3.5` (two majors — own plan + backup; consider a Dependabot ignore for n8n majors).
-
-## Session 3 — first-run wizard `make init` (code; can run before or after sessions 1–2)
-- Interactive `scripts/init.sh`: asks base domain, ACME email, TZ, dashboard user + password; derives hosts
-  (`traefik.`/`vault.`/`n8n.<domain>`); generates secrets (`N8N_ENCRYPTION_KEY` via `openssl rand`, dashboard bcrypt
-  with `$$` escaping, Vaultwarden argon2 via `vaultwarden hash`); writes `.env` from `.env.example` (chmod 600,
-  never overwrites an existing `.env` without asking). Optional step: render host files (fail2ban jails, logrotate,
-  cron lines) with `$PWD` / `$(id -un)`, print the `sudo` commands instead of running them.
-- Goal: zero personal values anywhere in the repo; a new user gets a working `.env` without reading every comment.
 
 ## Session 1 — backup reliability (code; owner runs one `sudo` test)
 - `backup.sh` auto-discovers named volumes + owning services from `docker compose config --format json`;
@@ -44,6 +47,14 @@ Verified on the VPS (2026-12-09):
 - `scripts/host-audit.sh` (read-only, `sudo`): checks every "Check:" line of `docs/host-setup.md` — sshd -T values,
   UFW, only Traefik publishes ports, unattended-upgrades, fail2ban jails + actions, `/etc/eigenstack` perms, root cron,
   logrotate, docker group members. Output: ✅/❌ per item, exit 1 on any ❌. `make host-audit`.
+
+## Session 3 — first-run wizard `make init` (code; owner answers the prompts once)
+- Interactive `scripts/init.sh`: asks base domain, ACME email, TZ, dashboard user + password; derives hosts
+  (`traefik.`/`vault.`/`n8n.<domain>`); generates secrets (`N8N_ENCRYPTION_KEY` via `openssl rand`, dashboard bcrypt
+  with `$$` escaping, Vaultwarden argon2 via `vaultwarden hash`); writes `.env` from `.env.example` (chmod 600,
+  never overwrites an existing `.env` without asking). Optional step: render host files (fail2ban jails, logrotate,
+  cron lines) with `$PWD` / `$(id -un)`, print the `sudo` commands instead of running them.
+- Goal: zero personal values anywhere in the repo; a new user gets a working `.env` without reading every comment.
 
 ## Later
 - Add a `LICENSE` file (README says MIT, file is missing) — needs a copyright holder line, owner decides the name.
