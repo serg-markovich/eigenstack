@@ -9,7 +9,7 @@ Self-hosted personal cloud via Docker Compose; single `.env` configures everythi
 - docker-socket-proxy — read-only Docker API access; direct socket never mounted.
 - Vaultwarden — self-hosted Bitwarden-compatible password manager (signups disabled).
 - n8n — workflow automation (own user management; webhook host is public by design).
-- Host-level fail2ban + logrotate — dashboard brute-force protection, log retention.
+- Host-level fail2ban + logrotate — dashboard and Vaultwarden brute-force protection, log retention.
 
 ## Quick Start
 ```bash

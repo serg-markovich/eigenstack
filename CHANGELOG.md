@@ -3,6 +3,7 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+- fail2ban: bans now applied in `DOCKER-USER` (previously ineffective for Docker ports); new `traefik-vaultwarden` jail.
 - Vaultwarden: removed dead websocket router (port 3012, 502) and `WEBSOCKET_ENABLED`; `ADMIN_TOKEN` documented as argon2 hash.
 - Simplified: removed local-dev setup (`make setup-local`, mkcert), `opencode.json`, tracked `.vscode/`, commented `whoami` block, Swarm-only socket-proxy flags and `DOCKER_API_VERSION`; `.env.example` is now a single production template.
 - Added `docs/`: fail2ban setup guide and DNS/TLS guide (wildcard records, Cloudflare proxy caveat).

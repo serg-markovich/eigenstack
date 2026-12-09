@@ -57,7 +57,7 @@ Rules:
   Check: `curl -s -o /dev/null -w '%{http_code}' https://<vault-host>/notifications/hub` is no longer 502;
   `/admin` accepts the plain password; clients show live sync.
 
-- [ ] **3. fail2ban: make bans effective; cover Vaultwarden.**
+- [x] **3. fail2ban: make bans effective; cover Vaultwarden.**
   Jail: `banaction = iptables-multiport` + `chain = DOCKER-USER` (Docker 29 uses iptables-nft;
   `DOCKER-USER` exists and is jumped from FORWARD — confirmed). Ports after DNAT are 80/443 (unchanged).
   New filter + jail `traefik-vaultwarden`: failed logins via Traefik JSON access log — confirm the
