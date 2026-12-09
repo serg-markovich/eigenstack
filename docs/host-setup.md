@@ -15,6 +15,11 @@ sudo usermod -aG docker "$(id -un)"                    # log out/in afterwards
 git clone https://github.com/serg-markovich/eigenstack.git && cd eigenstack
 ```
 
+> Clone over **HTTPS** and keep it that way: the repo is public and the server only ever runs `git pull`, so no GitHub
+> credential (SSH key, token, deploy key) has to live on the VPS. Check: `git remote -v` shows `https://`.
+> Push from your own machine, never from the server. If you ever need a push from the VPS, create a dedicated deploy key
+> for this repository only and document why.
+
 > Membership in the `docker` group is **root-equivalent**. Keep it to admin accounts only.
 > Check: `getent group docker` — every member listed must be intentional. `make host-audit` also lists every account with a login
 > shell, its SSH key fingerprints, and warns about accounts without sudo (leftover CI/deploy users) — remove them:
