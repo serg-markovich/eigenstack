@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Host audit: verifies every "Check:" line of docs/host-setup.md. Read-only.
+# Run as root:  sudo make host-audit   (or: sudo bash scripts/host-audit.sh)
+# Output: ✅ ok / ❌ fail / ⚠️ needs a human look (warnings never fail the run).
+# Exit code: 1 if any ❌, else 0.
+set -uo pipefail
+
+ROOT="${STACK_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
+SECRETS_DIR="${SECRETS_DIR:-/etc/eigenstack}"
+fails=0
+warns=0
+
+ok()   { echo "✅ $1"; }
+bad()  { echo "❌ $1"; fails=$((fails + 1)); }
+warn() { echo "⚠️  $1"; warns=$((warns + 1)); }
+section() { echo; echo "== $1"; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+if [ "$(id -u)" -ne 0 ] && [ -z "${HOST_AUDIT_ALLOW_NONROOT:-}" ]; then
+    echo "Run as root: sudo make host-audit" >&2
+    exit 2
+fi
+
+# --- 1. docker group ---------------------------------------------------------
+section "1. Docker group (root-equivalent)"
+members=$(getent group docker | cut -d: -f4)
+if [ -z "$members" ]; then
+    warn "docker group is empty or missing"
+elif [ "$(tr ',' '\n' <<<"$members" | wc -l)" -gt 1 ]; then
+    warn "docker group members: $members — confirm every one is an admin account"
+else
+    ok "docker group has one member: $members"
+fi
+
+# --- 2. sshd -----------------------------------------------------------------
+section "2. SSH: keys only, no root"
+if have sshd; then
+    sshd_conf=$(sshd -T 2>/dev/null)
+    for pair in permitrootlogin passwordauthentication kbdinteractiveauthentication x11forwarding; do
+        val=$(awk -v k="$pair" '$1 == k {print $2}' <<<"$sshd_conf")
+        if [ "$val" = "no" ]; then ok "sshd $pair no"; else bad "sshd $pair = '${val:-unset}' (want no)"; fi
+    done
+else
+    bad "sshd not found"
+fi
+
+# --- 3. UFW + published ports ------------------------------------------------
+section "3. Firewall and published ports"
+if have ufw; then
+    ufw_out=$(ufw status verbose 2>/dev/null)
+    if grep -q '^Status: active' <<<"$ufw_out"; then ok "UFW active"; else bad "UFW not active"; fi
+    if grep -qE '^Default: deny \(incoming\)' <<<"$ufw_out"; then ok "UFW default deny incoming"; else bad "UFW default incoming is not deny"; fi
+    for p in 22 80 443; do
+        if grep -qE "^$p/tcp +ALLOW IN" <<<"$ufw_out"; then ok "UFW allows $p/tcp"; else bad "UFW does not allow $p/tcp"; fi
+    done
+else
+    bad "ufw not installed"
+fi
+if have docker; then
+    # Only Traefik may publish ports on the host (UFW does not cover Docker-published ports).
+    exposed=$(docker ps --format '{{.Names}}	{{.Ports}}' 2>/dev/null \
+        | awk -F'\t' '$2 ~ /(0\.0\.0\.0|\[?::\]?):[0-9]+->/ && $1 !~ /traefik/ {print $1}')
+    if [ -z "$exposed" ]; then ok "only Traefik publishes ports"; else bad "non-Traefik container publishes ports: $(tr '\n' ' ' <<<"$exposed")"; fi
+else
+    bad "docker not found"
+fi
+
+# --- 4. unattended-upgrades --------------------------------------------------
+section "4. Automatic security updates"
+if dpkg -s unattended-upgrades 2>/dev/null | grep -q '^Status: install ok installed'; then
+    ok "unattended-upgrades installed"
+    auto=/etc/apt/apt.conf.d/20auto-upgrades
+    if [ -r "$auto" ] \
+        && grep -qE 'Update-Package-Lists[[:space:]]+"1"' "$auto" \
+        && grep -qE 'Unattended-Upgrade[[:space:]]+"1"' "$auto"; then
+        ok "20auto-upgrades enables daily upgrades"
+    else
+        bad "$auto missing or values not \"1\" (dpkg-reconfigure -plow unattended-upgrades)"
+    fi
+else
+    bad "unattended-upgrades not installed"
+fi
+
+# --- 5. fail2ban -------------------------------------------------------------
+section "5. fail2ban"
+if have fail2ban-client && fail2ban-client ping >/dev/null 2>&1; then
+    ok "fail2ban running"
+    status=$(fail2ban-client status 2>/dev/null)
+    for jail in sshd traefik-dashboard traefik-vaultwarden; do
+        if grep -qE "Jail list:.*(^|[[:space:],])$jail([[:space:],]|$)" <<<"$status"; then
+            ok "jail $jail loaded"
+            actions=$(fail2ban-client get "$jail" actions 2>/dev/null)
+            if grep -qi 'nftables' <<<"$actions"; then
+                bad "jail $jail uses an nftables action (want iptables; see docs/fail2ban.md)"
+            elif grep -qi 'iptables' <<<"$actions"; then
+                ok "jail $jail action: iptables"
+            else
+                warn "jail $jail actions not recognised: $(tr '\n' ' ' <<<"$actions")"
+            fi
+        else
+            bad "jail $jail not loaded"
+        fi
+    done
+else
+    bad "fail2ban not installed or not running"
+fi
+
+# --- 6. secrets --------------------------------------------------------------
+section "6. Secrets outside the repo"
+if [ -d "$SECRETS_DIR" ]; then
+    got=$(stat -c '%a %U' "$SECRETS_DIR")
+    if [ "$got" = "700 root" ]; then ok "$SECRETS_DIR 700 root"; else bad "$SECRETS_DIR is '$got' (want 700 root)"; fi
+    for f in "$SECRETS_DIR"/*; do
+        [ -e "$f" ] || continue
+        got=$(stat -c '%a %U' "$f")
+        if [ "$got" = "600 root" ]; then ok "$(basename "$f") 600 root"; else bad "$(basename "$f") is '$got' (want 600 root)"; fi
+    done
+else
+    bad "$SECRETS_DIR missing"
+fi
+
+# --- 7. cron -----------------------------------------------------------------
+section "7. Scheduled jobs"
+n=$(crontab -l 2>/dev/null | grep -cE 'scripts/(backup|health-alert)\.sh')
+if [ "$n" -eq 3 ]; then ok "root cron has 3 eigenstack jobs"; else bad "root cron has $n eigenstack jobs (want 3; docs/host-setup.md §7)"; fi
+admin="${SUDO_USER:-}"
+if [ -n "$admin" ] && [ "$admin" != root ]; then
+    if crontab -u "$admin" -l 2>/dev/null | grep -q 'scripts/'; then
+        bad "user $admin has eigenstack cron jobs (they belong in root cron)"
+    else
+        ok "user $admin has no eigenstack cron jobs"
+    fi
+fi
+
+# --- 8. logrotate ------------------------------------------------------------
+section "8. Log rotation"
+if [ -f /etc/logrotate.d/eigenstack ]; then
+    ok "/etc/logrotate.d/eigenstack present"
+    if logrotate -d /etc/logrotate.d/eigenstack 2>&1 | grep -qi 'error'; then
+        bad "logrotate -d reports errors"
+    else
+        ok "logrotate -d clean"
+    fi
+else
+    bad "/etc/logrotate.d/eigenstack missing"
+fi
+if [ -e /etc/logrotate.d/traefik-access ]; then bad "stale /etc/logrotate.d/traefik-access (duplicates eigenstack config)"; fi
+
+# --- 9. timezone (optional) --------------------------------------------------
+section "9. Timezone (optional)"
+tz=$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo unknown)
+ok "host timezone: $tz"
+
+echo
+if [ "$fails" -eq 0 ]; then
+    echo "Host audit passed ($warns warning(s))."
+else
+    echo "Host audit: $fails failure(s), $warns warning(s)."
+fi
+[ "$fails" -eq 0 ]

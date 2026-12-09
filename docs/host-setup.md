@@ -4,6 +4,7 @@ Everything the stack expects **outside** Docker. Run once on a fresh VPS, then k
 Commands are copy-paste ready: run them **from the repo directory** as your admin user — paths and the
 user name are filled in from `$PWD` and `$(id -un)`. `<admin>` below = the account you create in §1.
 Each section ends with a check; the reference VPS state (2026-12-09) is noted where it matters.
+`sudo make host-audit` runs all of these checks at once (read-only; ✅/❌ per item, exit 1 on any ❌).
 
 ## 1. Admin user and Docker
 
