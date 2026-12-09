@@ -3,6 +3,7 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+- health-alert: print Telegram's error description when a send fails.
 - CI: replaced the no-op stack start and filesystem Trivy scan with `compose config` (placeholder env) + `shellcheck`; added Dependabot for image tags and actions.
 - Compose hygiene: log rotation (10m x 3) via `x-logging`, `mem_limit` per service, healthchecks (traefik, socket-proxy, n8n), `N8N_PROXY_HOPS=1`, images pinned (vaultwarden `1.37.2`, socket-proxy `v0.5.0`), HSTS/nosniff/referrer headers middleware.
 - health-alert: root cron every 10 min; detects Docker down and missing containers (vs `compose config --services`); heartbeat to healthchecks.io on every run; Telegram only on state change + recovery.

@@ -30,10 +30,15 @@ mkdir -p "$(dirname "$STATE_FILE")" 2>/dev/null || STATE_FILE="$ROOT/logs/.healt
 
 send() {
     [ -n "${TG_BOT_TOKEN:-}" ] && [ -n "${TG_CHAT_ID:-}" ] || return 0
-    curl -fsS -m 10 "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage" \
+    local resp
+    # no `curl -f`: Telegram explains 4xx errors in the JSON body ("chat not found", ...)
+    resp=$(curl -sS -m 10 "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage" \
         --data-urlencode "chat_id=${TG_CHAT_ID}" \
-        --data-urlencode "text=$1" >/dev/null \
-        || { echo "WARN: Telegram send failed"; return 1; }
+        --data-urlencode "text=$1") || { echo "WARN: Telegram unreachable"; return 1; }
+    case "$resp" in
+        *'"ok":true'*) return 0 ;;
+        *) echo "WARN: Telegram send failed: $(printf '%s' "$resp" | grep -o '"description":"[^"]*"')"; return 1 ;;
+    esac
 }
 
 ping_hc() { # $1 = "" | "/fail", $2 = optional body
