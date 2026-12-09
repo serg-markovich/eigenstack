@@ -5,6 +5,10 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    ignore:
+      # n8n majors need their own migration plan (docs/updating.md), never a Dependabot PR
+      - dependency-name: n8nio/n8n
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -8,9 +8,10 @@ Images are pinned to exact versions in `docker-compose.yml`. Dependabot opens a 
 | PR | What to do |
 |---|---|
 | GitHub Actions bump | CI green → merge. Nothing happens on the VPS. |
-| Image patch/minor (Traefik, socket-proxy) | Release notes → CI green → test the branch on the VPS (section 2) → merge. |
+| Image patch/minor (Traefik) | Release notes → CI green → test the branch on the VPS (section 2) → merge. |
+| socket-proxy digest bump | Upstream publishes only rolling tags (`3.4` = weekly rebuild on haproxy 3.4); we pin `3.4@sha256:…`, so the PR changes only the digest. Check the upstream commits since the last bump → CI green → test on the VPS (section 2) → merge. A move to a new haproxy line (e.g. `3.6`) is done by hand. |
 | Stateful image (Vaultwarden, n8n) | Same, plus `sudo make restore-test` on the branch **before** updating (section 2, step 2). |
-| Major version (e.g. n8n 1.x → 3.x) | Own plan: backup, release notes, step through each major, one service at a time. |
+| Major version (e.g. n8n 1.x → 3.x) | Own plan: backup, release notes, step through each major, one service at a time. Dependabot ignores n8n majors (`.github/dependabot.yml`); they are done by hand. |
 
 Never test several bumps at once, so a failure points to one change.
 
@@ -28,10 +29,16 @@ make update                   # pull, recreate changed services, prune unused im
 Verify — `healthy` alone is not enough:
 
 ```bash
-make status                   # every service healthy
-make logs                     # a minute or two, look for errors / migrations
-curl -sI https://<your-traefik-host>/ | head -3     # real request through Traefik (repeat for each site)
+make smoke                    # exit 0 = all ✅ (details below)
 ```
+
+`make smoke` (`scripts/smoke.sh`, no sudo, read-only) checks:
+- every service runs the image tag from `docker-compose.yml`, is `healthy` (waits up to 120 s for first healthchecks), has 0 restarts;
+- no error/panic/fatal lines in the logs of the last `SINCE` (default `30m`, e.g. `make smoke SINCE=2h`);
+- every Traefik host: HTTPS answers (not 5xx/404), valid certificate ≥ 14 days, HTTP → HTTPS redirect;
+- Traefik access log: no 5xx since Traefik started, JSON key order still matches the fail2ban filters.
+
+Stateful services also need one real action: log in to Vaultwarden (or sync a client), open the n8n UI.
 
 - **OK:** merge the PR on GitHub, then `git checkout main && git pull` on the VPS (do not stay on the PR branch).
 - **Broken:** `git checkout main && make update` returns the old tag.

@@ -35,16 +35,27 @@ Planned work is split into **numbered sessions** below. One session = one conver
 - (nothing open outside the planned sessions)
 
 ## Session 1 — dependencies (Dependabot; owner deploys each step)
-- Open PRs, one by one, never blind-merge: #4 vaultwarden 1.37.5 (patch, safe) · #3 traefik v3.8.0 (minor) ·
-  #5 actions/checkout v7 · #6 socket-proxy `v0.5.0 → 3.4` (odd tag jump — verify upstream first) ·
-  #7 n8n `1.123 → 3.5` (two majors — own plan: backup + restore-test first, read release notes, step through 2.x).
-- Procedure per image bump: `docs/updating.md` (rule in AGENTS.md §Dependabot PRs). Summary, owner on the VPS:
-  1. Release notes read; CI on the PR green.
-  2. `git fetch && git checkout dependabot/<branch>`; stateful image (n8n, vaultwarden) → `sudo make restore-test` first.
-  3. `sudo make backup` → `make update` → `make status` (all `healthy`) + real request (Traefik: both sites; n8n `/healthz`).
-  4. OK → merge the PR on GitHub, `git checkout main && git pull`. Broken → `git checkout main && make update`; data problem → restore from backup.
-  CI-only bump (#5): CI green → merge, nothing on the VPS.
-- Order: #4 → #5 → #3, then #6 (verify the tag jump upstream first), then #7 as its own plan. Add `dependabot.yml` ignore for n8n majors.
+Status 2026-12-09: #3 traefik v3.8.0, #4 vaultwarden 1.37.5, #5 checkout v7 are merged.
+Procedure: `docs/updating.md`, verify with `make smoke`.
+1. ✅ Deployed 2026-12-09 15:45 UTC: vaultwarden 1.37.5, traefik v3.8.0 — `make smoke` all ✅ (0 restarts, no 5xx, fail2ban regex still matches). Owner: log in to Vaultwarden once.
+2. #6 socket-proxy: upstream deprecated versioned tags after `v0.5.0`; `3.4` = weekly rebuild on haproxy 3.4 (same env API).
+   Branch `chore/deps-socket-proxy` pins `3.4@sha256:…` (ACLs re-tested locally: same allow/deny) and adds the Dependabot
+   ignore for n8n majors. Owner: push + PR, close #6, test the branch on the VPS, merge.
+3. #7 n8n → close it (Dependabot now ignores n8n majors); do Session 1b.
+
+## Session 1b — n8n 1.123 → 2.x → 3.x (own plan, one step per deploy)
+Facts (docs.n8n.io `2-0-breaking-changes`, `changelog/v30-breaking-changes.md`, migration-tool pages; 2026-12-09):
+no documented direct 1.x → 3.x path; the 3.0 Migration Report exists only on 2.x. Latest 2.x `2.50.8`, 3.x `3.6.0`.
+1. On 1.123: Settings → **Migration Report** (2.0) → export CSV; fix flagged workflows. Owner first answers: is n8n used at all
+   (active workflows, Code nodes with `$env`, Execute Command, OAuth creds, community packages)? If empty → steps get trivial.
+2. Bump to `2.50.8` on a branch. Relevant 2.0 changes for this stack: SQLite pooled driver (WAL) replaces legacy driver;
+   task runners on by default; `$env` blocked in Code (`N8N_BLOCK_ENV_ACCESS_IN_NODE=true`); Execute Command / Local File Trigger disabled;
+   file nodes limited to `~/.n8n-files`; binary data default → filesystem; OAuth callback requires auth; active → Publish.
+   Check `wget` + `/healthz` still in the image; `sudo make restore-test` → backup → update → workflows still published, webhooks answer.
+3. On 2.50: Settings → Migration Report (3.0), auto-migrate removed nodes, fix the rest.
+4. Bump to latest 3.x. Relevant 3.0 changes: **CSP enforced** (check Traefik adds no conflicting CSP header);
+   encryption-key rotation on by default (backup first, keep `N8N_ENCRYPTION_KEY`); `binaryData` → `storage` rename in the volume;
+   task-runner timeout 300 → 60 s; unverified community packages off. Same test cycle as step 2.
 
 ## Session 2 — CI and tests (code)
 - `shellcheck scripts/*.sh` already runs in CI (`ci.yml`); keep it clean locally with `pip install shellcheck-py`.

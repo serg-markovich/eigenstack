@@ -46,7 +46,7 @@ git clone https://github.com/serg-markovich/eigenstack.git && cd eigenstack
 cp .env.example .env   # hosts, ACME_EMAIL, tokens, htpasswd ($$-escaped), N8N_HOST + N8N_ENCRYPTION_KEY
 make up                # requires ports 80/443 public + DNS pointing at server
 ```
-`make update` pulls the pinned images, recreates changed services and deletes images no container uses.
+`make update` pulls the pinned images, recreates changed services and deletes images no container uses. Then `make smoke` checks that the stack really runs the new tags and answers from outside (see `docs/updating.md`).
 
 ## Host baseline
 Not in Docker, but part of the security model — see [docs/host-setup.md](docs/host-setup.md):

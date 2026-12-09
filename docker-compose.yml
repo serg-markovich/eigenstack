@@ -35,7 +35,9 @@ services:
   # Only exposes read-only container/network APIs
   # ---------------------------------------------------------------------------
   socket-proxy:
-    image: tecnativa/docker-socket-proxy:v0.5.0
+    # Upstream deprecated versioned tags after v0.5.0; `3.4` = rolling weekly build on haproxy 3.4.
+    # Pinned by digest for reproducibility; Dependabot bumps the digest.
+    image: tecnativa/docker-socket-proxy:3.4@sha256:176254e4ac5b6d95baa498748b832b7473708154724c5208fbb788efa38a5c28
     container_name: eigenstack-socket-proxy
     restart: unless-stopped
     networks:
