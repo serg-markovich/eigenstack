@@ -138,7 +138,7 @@ services:
   # user management.
   # ---------------------------------------------------------------------------
   n8n:
-    image: n8nio/n8n:1.123.102
+    image: n8nio/n8n:3.5.3
     container_name: eigenstack-n8n
     restart: unless-stopped
     networks:
