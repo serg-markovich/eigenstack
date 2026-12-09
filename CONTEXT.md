@@ -32,7 +32,7 @@ Planned work is split into **numbered sessions** below. One session = one conver
 5. Done = owner confirmed the deploy (never close a session block before that). Then: delete the session block, update §Now, CHANGELOG `[Unreleased]`, README if user-visible.
 
 ## Next
-- [ ] **GitHub:** delete any Actions secret / deploy key that belonged to the removed `deploy` account (Settings → Secrets, Deploy keys).
+- (nothing open outside the planned sessions)
 
 ## Session 1 — dependencies (Dependabot; owner deploys each step)
 - Open PRs, one by one, never blind-merge: #4 vaultwarden 1.37.5 (patch, safe) · #3 traefik v3.8.0 (minor) ·
