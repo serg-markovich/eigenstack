@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Nightly backup: Vaultwarden + n8n volumes -> backups/*.tar -> restic offsite.
 # Run as root (cron): reads /etc/eigenstack/restic.env, talks to Docker.
-#   0 3 * * * /bin/bash /home/serg/eigenstack/scripts/backup.sh >> /home/serg/eigenstack/backups/backup.log 2>&1
+#   0 3 * * * /bin/bash /path/to/eigenstack/scripts/backup.sh >> /path/to/eigenstack/backups/backup.log 2>&1
+# (docs/host-setup.md §7 installs this line with the real path)
 # Safety: services are stopped only while the archives are written, and the
 # EXIT trap ALWAYS starts them again, even if tar/restic fails.
 # Healthchecks: pinged on success of the WHOLE chain, /fail otherwise

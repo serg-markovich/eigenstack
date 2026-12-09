@@ -22,6 +22,14 @@ Verified on the VPS (2026-12-09):
   #5 actions/checkout v7 · #6 socket-proxy `v0.5.0 → 3.4` (odd tag jump — verify upstream first) ·
   #7 n8n `1.123 → 3.5` (two majors — own plan + backup; consider a Dependabot ignore for n8n majors).
 
+## Session 3 — first-run wizard `make init` (code; can run before or after sessions 1–2)
+- Interactive `scripts/init.sh`: asks base domain, ACME email, TZ, dashboard user + password; derives hosts
+  (`traefik.`/`vault.`/`n8n.<domain>`); generates secrets (`N8N_ENCRYPTION_KEY` via `openssl rand`, dashboard bcrypt
+  with `$$` escaping, Vaultwarden argon2 via `vaultwarden hash`); writes `.env` from `.env.example` (chmod 600,
+  never overwrites an existing `.env` without asking). Optional step: render host files (fail2ban jails, logrotate,
+  cron lines) with `$PWD` / `$(id -un)`, print the `sudo` commands instead of running them.
+- Goal: zero personal values anywhere in the repo; a new user gets a working `.env` without reading every comment.
+
 ## Session 1 — backup reliability (code; owner runs one `sudo` test)
 - `backup.sh` auto-discovers named volumes + owning services from `docker compose config --format json`;
   opt-out label `eigenstack.backup=false`. `add-service`/`remove-service` stop caring about backups.
@@ -38,6 +46,7 @@ Verified on the VPS (2026-12-09):
   logrotate, docker group members. Output: ✅/❌ per item, exit 1 on any ❌. `make host-audit`.
 
 ## Later
+- Add a `LICENSE` file (README says MIT, file is missing) — needs a copyright holder line, owner decides the name.
 - SSO (Authelia, forward-auth) — **trigger: first new service without its own auth, or n8n back in active use.**
   Today it would only add 2FA to the Traefik dashboard, Vaultwarden `/admin` and a 2nd layer before the n8n UI;
   Vaultwarden API/clients and n8n webhooks must bypass it anyway. Light setup: file users + SQLite + TOTP/WebAuthn.

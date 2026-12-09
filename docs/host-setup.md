@@ -1,15 +1,17 @@
 # Host setup — Ubuntu 24.04 baseline
 
 Everything the stack expects **outside** Docker. Run once on a fresh VPS, then keep it as the reference.
+Commands are copy-paste ready: run them **from the repo directory** as your admin user — paths and the
+user name are filled in from `$PWD` and `$(id -un)`. `<admin>` below = the account you create in §1.
 Each section ends with a check; the reference VPS state (2026-12-09) is noted where it matters.
 
 ## 1. Admin user and Docker
 
 ```bash
-sudo adduser serg && sudo usermod -aG sudo serg      # work as a normal user, never as root
-curl -fsSL https://get.docker.com | sudo sh            # Docker Engine + Compose v2
-sudo usermod -aG docker serg                           # log out/in afterwards
-git clone https://github.com/serg-markovich/eigenstack.git ~/eigenstack
+adduser <admin> && usermod -aG sudo <admin>            # as root, once; then work as <admin>, never as root
+curl -fsSL https://get.docker.com | sudo sh             # Docker Engine + Compose v2
+sudo usermod -aG docker "$(id -un)"                    # log out/in afterwards
+git clone https://github.com/serg-markovich/eigenstack.git && cd eigenstack
 ```
 
 > Membership in the `docker` group is **root-equivalent**. Keep it to admin accounts only.
@@ -62,9 +64,9 @@ Check: `cat /etc/apt/apt.conf.d/20auto-upgrades` (both values `"1"`); `sudo unat
 
 ```bash
 sudo apt install -y fail2ban
-sudo cp ~/eigenstack/fail2ban/filter.d/traefik-*.conf /etc/fail2ban/filter.d/
-sudo cp ~/eigenstack/fail2ban/jail.d/*.conf /etc/fail2ban/jail.d/
-sudo sed -i "s#/path/to/eigenstack#$HOME/eigenstack#" /etc/fail2ban/jail.d/traefik-*.conf
+sudo cp fail2ban/filter.d/traefik-*.conf /etc/fail2ban/filter.d/
+sudo cp fail2ban/jail.d/*.conf /etc/fail2ban/jail.d/
+sudo sed -i "s#/path/to/eigenstack#$PWD#" /etc/fail2ban/jail.d/traefik-*.conf
 sudo systemctl restart fail2ban
 ```
 
@@ -88,20 +90,24 @@ Check: `sudo stat -c '%a %U' /etc/eigenstack /etc/eigenstack/*` → `700 root`, 
 Both jobs need root (they read `/etc/eigenstack/*` and write root-owned `logs/`):
 
 ```bash
-sudo crontab -e
-0 3 * * *    /bin/bash /home/serg/eigenstack/scripts/backup.sh >> /home/serg/eigenstack/backups/backup.log 2>&1
-*/10 * * * * /bin/bash /home/serg/eigenstack/scripts/health-alert.sh >> /home/serg/eigenstack/logs/alert.log 2>&1
+{ sudo crontab -l 2>/dev/null | grep -v eigenstack/scripts/
+  echo "0 3 * * *    /bin/bash $PWD/scripts/backup.sh >> $PWD/backups/backup.log 2>&1"
+  echo "*/10 * * * * /bin/bash $PWD/scripts/health-alert.sh >> $PWD/logs/alert.log 2>&1"
+} | sudo crontab -
 ```
+Re-running is safe: old eigenstack lines are replaced, other root jobs are kept.
 
 Check: `sudo crontab -l | grep eigenstack` → two lines; `crontab -l` (user) has no eigenstack jobs.
 
 ## 8. Log rotation
 
 ```bash
-sudo cp ~/eigenstack/scripts/logrotate-eigenstack.conf /etc/logrotate.d/eigenstack
+sed -e "s#/path/to/eigenstack#$PWD#g" -e "s#YOUR_USER#$(id -un)#g" scripts/logrotate-eigenstack.conf \
+  | sudo tee /etc/logrotate.d/eigenstack >/dev/null
 sudo logrotate -d /etc/logrotate.d/eigenstack 2>&1 | grep -iE 'error|considering'
 ```
 
+If an older `/etc/logrotate.d/traefik-access` exists, delete it (same file in two configs = logrotate error).
 Container logs are rotated by Docker (`x-logging` in compose); `make update` prunes unused images.
 
 ## 9. Timezone (optional)

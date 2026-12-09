@@ -62,7 +62,7 @@ unattended security upgrades · fail2ban (`sshd` + Traefik jails) · secrets in 
 
 `scripts/backup.sh` (run as root, `sudo make backup`): stops vaultwarden + n8n, writes plain `backups/<service>-<ts>.tar` per volume (no gzip, so restic can deduplicate), verifies each archive, **always** starts the services again (EXIT trap), prunes local archives >7 days, then pushes offsite via restic and pings healthchecks.io once the whole chain succeeded (`/fail` otherwise).
 
-Cron (root): `0 3 * * * /bin/bash /home/serg/eigenstack/scripts/backup.sh >> /home/serg/eigenstack/backups/backup.log 2>&1`
+Cron (root, 03:00) — installed with the real repo path by [docs/host-setup.md §7](docs/host-setup.md#7-scheduled-jobs-root-cron).
 
 Restore a volume archive: `tar xf backups/<file>.tar -C <target-dir>` (older archives are `.tar.gz` → `tar xzf`).
 
@@ -90,7 +90,7 @@ Retention: 7 daily / 5 weekly / 6 monthly. Monthly: `sudo make restore`, verify 
 - **Backup dead-man switch**: `backup.sh` pings healthchecks.io after the whole chain (`/fail` on error); a missing daily ping alerts too. `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` in `/etc/eigenstack/restic.env` (check: period 1 day, grace 2 h).
 - **Health alerts + host heartbeat**: `scripts/health-alert.sh` (root cron every 10 min, log → `logs/alert.log`) checks Docker daemon, every compose service (missing / not running / unhealthy), disk >80%, memory >85% (available), TLS <14 days. Telegram fires only when the set of issues changes (plus a 24 h reminder and a "resolved" message). It pings `HEALTHCHECKS_URL` on **every** run (`/fail` on issues), so a dead host or dead cron also alerts via healthchecks.io.
   - Setup in `/etc/eigenstack/alert.env` (chmod 600): `TG_BOT_TOKEN`, `TG_CHAT_ID` (bot via @BotFather, chat id via `getUpdates`), `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` (a separate check: period 10 min, grace 20 min).
-  - Cron (root): `*/10 * * * * /bin/bash /home/serg/eigenstack/scripts/health-alert.sh >> /home/serg/eigenstack/logs/alert.log 2>&1`
+  - Cron (root, every 10 min) — installed by [docs/host-setup.md §7](docs/host-setup.md#7-scheduled-jobs-root-cron).
 - **Two alert channels by design**: your own bot carries the details from `health-alert.sh`; healthchecks.io (its Telegram integration) alerts when a check goes silent — the only path that still works if the whole host is down.
 
 ## Adding & removing services

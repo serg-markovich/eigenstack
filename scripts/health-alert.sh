@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Health check: Docker, every compose service, disk, memory, TLS expiry.
 # Run as root from cron (needs to write logs/state and read alert.env):
-#   */10 * * * * /bin/bash /home/serg/eigenstack/scripts/health-alert.sh >> /home/serg/eigenstack/logs/alert.log 2>&1
+#   */10 * * * * /bin/bash /path/to/eigenstack/scripts/health-alert.sh >> /path/to/eigenstack/logs/alert.log 2>&1
+# (docs/host-setup.md §7 installs this line with the real path)
 # Credentials: /etc/eigenstack/alert.env (chmod 600):
 #   TG_BOT_TOKEN, TG_CHAT_ID   - Telegram alerts (optional)
 #   HEALTHCHECKS_URL           - healthchecks.io heartbeat (optional): pinged on EVERY run

@@ -17,7 +17,8 @@ sudo cp fail2ban/jail.d/*.conf /etc/fail2ban/jail.d/   # traefik-* jails + sshd 
 Edit `logpath` in **both** `/etc/fail2ban/jail.d/traefik-dashboard.conf` and `traefik-vaultwarden.conf`:
 
 ```text
-logpath = /home/serg/eigenstack/logs/traefik/access.log
+logpath = /path/to/eigenstack/logs/traefik/access.log   # real path — or run from the repo dir:
+#   sudo sed -i "s#/path/to/eigenstack#$PWD#" /etc/fail2ban/jail.d/traefik-*.conf
 backend = auto
 ```
 
