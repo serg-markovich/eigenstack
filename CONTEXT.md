@@ -63,4 +63,4 @@ unless the owner picks another. Within a session:
   (`--network none`, no Docker socket, repo read-only): a forgotten mock can never reach the live stack or host,
   and `host-audit` cases can write `/etc` fixtures as root. `tests/run.sh` refuses to run outside that container.
 - Tool images used by `make lint` / `make test` are pinned by tag + digest in the Makefile (Dependabot does not see
-  them): bump by hand, tag and digest together.
+  them): bump by hand, procedure in `docs/updating.md`.
