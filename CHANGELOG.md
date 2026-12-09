@@ -3,6 +3,7 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+- `backup.sh` logs a warning when a healthchecks URL is unset (success pings); `host-audit` checks that `restic.env`/`alert.env` set the expected variable names (names only, values never read).
 - `host-audit` fails on stray `*.env` files in the repo directory and on a `.env` that is not mode 600; `.gitignore` now covers `*.env`.
 - Added `LICENSE` (MIT), `SECURITY.md` (private vulnerability reporting) and `docs/updating.md` (Dependabot PR handling, update, rollback).
 - New `make host-audit` (`scripts/host-audit.sh`, run with `sudo`): read-only check of every "Check:" in `docs/host-setup.md` (sshd, UFW, published ports, unattended-upgrades, fail2ban jails/actions, `/etc/eigenstack` perms, root cron, logrotate); ✅/❌/⚠️ per item, exit 1 on any ❌. Also lists login accounts with SSH key fingerprints, warns about non-sudo accounts / docker-group members, pending reboot, upgradable packages, and unexpected public listening ports.

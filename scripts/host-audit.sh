@@ -149,6 +149,21 @@ if [ -d "$SECRETS_DIR" ]; then
 else
     bad "$SECRETS_DIR missing"
 fi
+# Variable NAMES only (values are never read or printed). Missing core backup vars would break offsite silently.
+has_var() { grep -qE "^[[:space:]]*(export[[:space:]]+)?$2=.+" "$1" 2>/dev/null; }
+if [ -r "$SECRETS_DIR/restic.env" ]; then
+    for v in RESTIC_REPOSITORY RESTIC_PASSWORD; do
+        if has_var "$SECRETS_DIR/restic.env" "$v"; then ok "restic.env sets $v"; else bad "restic.env does not set $v"; fi
+    done
+    for v in HEALTHCHECKS_URL HEALTHCHECKS_RESTORE_URL; do
+        if has_var "$SECRETS_DIR/restic.env" "$v"; then ok "restic.env sets $v"; else warn "restic.env does not set $v (healthchecks check will never turn green)"; fi
+    done
+fi
+if [ -r "$SECRETS_DIR/alert.env" ]; then
+    for v in TG_BOT_TOKEN TG_CHAT_ID HEALTHCHECKS_URL; do
+        if has_var "$SECRETS_DIR/alert.env" "$v"; then ok "alert.env sets $v"; else warn "alert.env does not set $v"; fi
+    done
+fi
 # Secrets belong in .env (this repo dir, 600) or /etc/eigenstack — a stray copy here risks an accidental commit.
 stray=$(find "$STACK_DIR" -maxdepth 2 \( -name '*.env' -o -name '.env.*' \) ! -name '.env' ! -name '.env.example' ! -path '*/.git/*' 2>/dev/null)
 if [ -z "$stray" ]; then ok "no stray env files in the repo directory"; else bad "stray env file(s) in the repo dir (move to $SECRETS_DIR or delete): $(tr '\n' ' ' <<<"$stray")"; fi

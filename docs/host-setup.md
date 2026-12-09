@@ -92,6 +92,7 @@ sudo install -m 600 /dev/null /etc/eigenstack/alert.env    # TG_BOT_TOKEN, TG_CH
 Contents: see README "Offsite" and "Monitoring". `.env` in the repo holds the app secrets and is never committed.
 Check: `sudo stat -c '%a %U' /etc/eigenstack /etc/eigenstack/*` → `700 root`, `600 root`. `make host-audit` also fails on any
 stray `*.env` copy inside the repo directory (accidental-commit risk) and on a repo `.env` that is not `600`.
+It also checks that the expected variable names are set in `restic.env` / `alert.env` (names only; values are never read).
 
 ## 7. Scheduled jobs (root cron)
 
