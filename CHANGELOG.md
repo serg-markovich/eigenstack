@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 - `make offsite` now pings healthchecks `/fail` when the upload fails (the `ERR` trap never fired inside `restic_push`) and skips `restic forget --prune` after a failed upload.
 - CI: `actions/checkout` pinned by commit SHA.
-- Removed `make add-service` / `make remove-service`: the generated block had no `mem_limit`/`healthcheck` (so `make smoke` always failed it) and line-based YAML edits were fragile. README has a checklist instead.
+- Removed `make add-service` / `make remove-service`: the generated block had no `mem_limit`/`healthcheck` (so `make smoke` always failed it) and line-based YAML edits were fragile. README has a copy-paste service template instead, with how to pick the healthcheck and memory limit.
 - Script tests in `tests/` (`make test`, also in CI): `backup.sh` (stop/archive/restart order, services restarted and `/fail` on any failure, volume discovery and opt-out, retention, restore-test isolation/cleanup/SQLite check), `smoke.sh` (every ❌/⚠️ path) and `host-audit.sh` (every section). Run in a throw-away container: no network, no Docker socket, repo read-only.
 - shellcheck pinned to `v0.12.0` (by digest) for CI and local use: `make lint`.
 - `host-audit`: `cmd | grep -q` under `pipefail` could report a false result when the command got SIGPIPE (e.g. a `logrotate -d` error or a user cron job counted as clean); now uses here-strings.

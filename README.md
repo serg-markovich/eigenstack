@@ -106,12 +106,47 @@ Retention: 7 daily / 5 weekly / 6 monthly. Integrity check of the repository (oc
 
 ## Adding & removing services
 
-Copy an existing block in `docker-compose.yml` (e.g. `n8n`). Every service needs:
-- `networks: [eigen-web]` and Traefik labels: ``rule=Host(`${<NAME>_HOST}`)``, `tls=true`, `tls.certresolver=le`, `entrypoints=websecure`, `loadbalancer.server.port`;
-- `mem_limit`, a `healthcheck` (`make smoke` fails a service without one), `logging: *default-logging`, `security_opt: [no-new-privileges:true]`;
-- an image pinned to the current stable release; `<NAME>_HOST` in `.env.example` (placeholder) and in `.env` on the server.
+Paste this block at the end of `docker-compose.yml` and replace `<name>`, `<NAME>`, `<image>:<version>`, `<port>`:
 
-Then `make verify` → branch + PR → on the server `git pull`, `make up`, `make smoke`. Security headers and TLS options apply to every router via the entrypoint; wildcard DNS needs no step; a named volume is backed up automatically.
+```yaml
+  # ---------------------------------------------------------------------------
+  # <name> — what it does, in one line
+  # ---------------------------------------------------------------------------
+  <name>:
+    image: <image>:<version>             # current stable release from the upstream releases page (check the major)
+    container_name: eigenstack-<name>
+    restart: unless-stopped
+    networks:
+      - eigen-web
+    volumes:
+      - <name>-data:/data                # only if it keeps state; also add `<name>-data:` under the top-level `volumes:`
+    environment:
+      - TZ=${TZ}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.<name>.rule=Host(`${<NAME>_HOST}`)"
+      - "traefik.http.routers.<name>.tls=true"
+      - "traefik.http.routers.<name>.tls.certresolver=le"
+      - "traefik.http.routers.<name>.entrypoints=websecure"
+      - "traefik.http.routers.<name>.service=<name>"
+      - "traefik.http.services.<name>.loadbalancer.server.port=<port>"   # port the app listens on inside the container
+    logging: *default-logging
+    mem_limit: 256m                      # starting point; adjust after watching `docker stats`
+    healthcheck:                         # drop only if the image has its own HEALTHCHECK
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:<port>/"]   # use a tool the image contains
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+```
+
+The two values only you can decide, and how to check them:
+- **Healthcheck:** `make smoke` fails a service that is not `healthy`. Built-in check? After `docker pull <image>:<version>`: `docker image inspect -f '{{json .Config.Healthcheck}}' <image>:<version>` (not `null` → you can drop the block, like Vaultwarden). Which tool is in the image? `docker run --rm --entrypoint sh <image>:<version> -c 'command -v wget curl'`.
+- **Memory:** start with 256m, check `docker stats` after a day of use, and set about 1.5× the peak.
+
+Then add `<NAME>_HOST=<name>.yourdomain.de` to `.env.example` (and the real value to `.env` on the server), run `make verify` → branch + PR → on the server `git pull`, `make up`, `make smoke`. Security headers and TLS options apply to every router via the entrypoint; wildcard DNS needs no step; a named volume is backed up automatically.
 
 Removing: delete the block, its volume declaration (if unused) and the `<NAME>_HOST` lines, same PR flow; on the server `docker compose up -d --remove-orphans`. The data stays in the volume until `docker volume rm eigenstack_<volume>`.
 
