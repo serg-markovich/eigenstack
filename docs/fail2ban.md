@@ -9,7 +9,7 @@ Host-level (not in Docker). Two jails read the Traefik JSON access log:
 ```bash
 sudo apt update && sudo apt install fail2ban
 sudo cp fail2ban/filter.d/traefik-*.conf /etc/fail2ban/filter.d/
-sudo cp fail2ban/jail.d/traefik-*.conf /etc/fail2ban/jail.d/
+sudo cp fail2ban/jail.d/*.conf /etc/fail2ban/jail.d/   # traefik-* jails + sshd override (iptables instead of nftables)
 ```
 
 ## Configure the jail

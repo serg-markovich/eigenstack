@@ -9,21 +9,39 @@ Verified on the VPS (2026-12-09):
 - Root cron: `backup.sh` 03:00 (local tar → restic B2 → healthchecks), `health-alert.sh` every 10 min. No user cron jobs.
 - Alerts: own Telegram bot (details from `health-alert.sh`) + healthchecks.io via HealthChecksBot
   (checks `eigenstack-backup` 1 d / 2 h grace, `eigenstack-host` 10 min / 20 min grace).
+- Host (read-only snapshot 2026-12-09): SSH keys-only + no root ✅, UFW active ✅, unattended-upgrades ❌, sshd jail on nftables ⚠️ — see §Next.
 - Host facts: openvz, Docker 29.7.2, `iptables` legacy (`f2b-*` chains appear lazily on first ban), fail2ban 1.0.2,
   4 GB RAM / no swap, disk 8%; n8n ~270 MB, others ~30 MB. Host TZ is UTC, Traefik logs in Europe/Berlin
   (harmless fail2ban warning; fix with `timedatectl set-timezone Europe/Berlin` if wanted).
 
 ## Next
-- [ ] Dependabot PRs — review one by one, never blind-merge:
-  #4 vaultwarden 1.37.5 (patch, safe) · #3 traefik v3.8.0 (minor, read notes) · #5 actions/checkout v7 ·
-  #6 socket-proxy `v0.5.0 → 3.4` (odd tag jump — verify upstream versioning first) ·
-  #7 n8n `1.123 → 3.5` (two majors — needs a migration plan + backup; consider a Dependabot ignore for n8n majors).
-- [ ] Before putting real passwords into Vaultwarden: restore drill that actually opens the restored `.tar`
-  (`tar tf restore-test/.../vaultwarden-*.tar`), not just `restic restore`.
+- [ ] **Host fixes (owner, ~10 min, commands in `docs/host-setup.md`):** install unattended-upgrades (§4, not installed);
+  copy `fail2ban/jail.d/sshd.conf` + restart fail2ban (§5, stock nftables action fails on this OpenVZ host);
+  `X11Forwarding no` (§2); confirm the extra account in the `docker` group is intended (§1).
+- [ ] **Dependabot PRs** — one by one, never blind-merge: #4 vaultwarden 1.37.5 (patch, safe) · #3 traefik v3.8.0 (minor) ·
+  #5 actions/checkout v7 · #6 socket-proxy `v0.5.0 → 3.4` (odd tag jump — verify upstream first) ·
+  #7 n8n `1.123 → 3.5` (two majors — own plan + backup; consider a Dependabot ignore for n8n majors).
+
+## Session 1 — backup reliability (code; owner runs one `sudo` test)
+- `backup.sh` auto-discovers named volumes + owning services from `docker compose config --format json`;
+  opt-out label `eigenstack.backup=false`. `add-service`/`remove-service` stop caring about backups.
+- Merge `restic-offsite.sh` + `restic-restore.sh` into `backup.sh` subcommands (`run | offsite | restore | test`):
+  one env loader, one healthchecks ping helper. Keep `make backup/offsite/restore` names.
+- `make restore-test`: latest snapshot → temp volumes → isolated copies (no Traefik labels, not on `eigen-web`, no ports;
+  n8n gets `N8N_ENCRYPTION_KEY` from the restored `.env`) → wait for health (+ SQLite `integrity_check`) → tear down →
+  ping a 3rd healthchecks check; monthly root cron. Replaces the manual restore drill.
+- Tests: mocked docker/restic locally (as for backup.sh), shellcheck, `make verify`; owner: `sudo make restore-test` once.
+
+## Session 2 — host audit (code; owner runs one `sudo` check)
+- `scripts/host-audit.sh` (read-only, `sudo`): checks every "Check:" line of `docs/host-setup.md` — sshd -T values,
+  UFW, only Traefik publishes ports, unattended-upgrades, fail2ban jails + actions, `/etc/eigenstack` perms, root cron,
+  logrotate, docker group members. Output: ✅/❌ per item, exit 1 on any ❌. `make host-audit`.
 
 ## Later
-- External uptime check (UptimeRobot, one monitor on n8n `/healthz`) — **trigger: when n8n automations / public
-  webhooks are actively used again**. Internal checks already cover containers, host, backups, TLS.
+- SSO (Authelia, forward-auth) — **trigger: first new service without its own auth, or n8n back in active use.**
+  Today it would only add 2FA to the Traefik dashboard, Vaultwarden `/admin` and a 2nd layer before the n8n UI;
+  Vaultwarden API/clients and n8n webhooks must bypass it anyway. Light setup: file users + SQLite + TOTP/WebAuthn.
+- External uptime check (UptimeRobot, one monitor on n8n `/healthz`) — **trigger: n8n automations/public webhooks in active use.**
 - Beszel (hub + agent) for metrics history; agent via socket-proxy `DOCKER_HOST`, never the raw socket.
 
 ## Not now

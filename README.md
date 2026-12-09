@@ -1,36 +1,62 @@
 # eigenstack
 
-## Status
-MAINTENANCE — personal infra stack on a VPS (`v1.2.0`). Hardened and monitored: fail2ban, verified backups, health alerts + heartbeat, log rotation.
+A small, hardened chassis for self-hosted services on one VPS: Docker Compose + Traefik v3, with brute-force
+protection, encrypted offsite backups and alerting that also fires when the whole host is down.
+Every claim below was verified on the live server, not just configured.
 
-## Overview
-Self-hosted personal cloud via Docker Compose; single `.env` configures everything.
-- Traefik v3 — reverse proxy, auto-TLS (Let's Encrypt), JSON access logs.
-- docker-socket-proxy — read-only Docker API access; direct socket never mounted.
-- Vaultwarden — self-hosted Bitwarden-compatible password manager (signups disabled).
-- n8n — workflow automation (own user management; webhook host is public by design).
-- Host-level fail2ban + logrotate — dashboard and Vaultwarden brute-force protection, log retention.
+**Status:** MAINTENANCE — deployed, `v1.2.0`. Services today: Vaultwarden, n8n.
 
-`make update` pulls the pinned images, recreates changed services and deletes images no container uses.
+## What you get
+
+| Area | What | Verified by |
+|---|---|---|
+| TLS & headers | Let's Encrypt per host, HTTP→HTTPS, TLS ≥ 1.2, `sniStrict`, HSTS + nosniff + referrer policy | `curl -sI` on every host |
+| Docker API | Only via read-only socket-proxy on an `internal` network; the socket is never mounted elsewhere | compose config |
+| Containers | `no-new-privileges`, memory limits, healthchecks, pinned images + Dependabot | `docker compose ps` → all `healthy` |
+| Brute force | fail2ban bans dashboard + Vaultwarden login abuse in `DOCKER-USER` (UFW/`INPUT` can't see Docker ports) | live test from a phone: banned IP can't connect |
+| Backups | Nightly volume archives, always restarts services, archives verified, restic → B2 (encrypted, 7d/5w/6m) | run + `restic restore` drill |
+| Alerting | Telegram on state change + healthchecks.io heartbeat (alerts when the host or cron is dead) | stopped n8n → alert → "resolved" |
+| Disk hygiene | Docker log rotation, logrotate for host logs, unused images pruned on update | `docker inspect`, `logrotate -d` |
+
+```mermaid
+flowchart LR
+  inet([Internet]) -->|80/443| traefik[Traefik<br/>TLS · headers · access log]
+  traefik --> vw[Vaultwarden]
+  traefik --> n8n[n8n]
+  traefik -. read-only API .-> proxy[socket-proxy] -.-> sock[(docker.sock)]
+  f2b[fail2ban] -. reads access log, bans in DOCKER-USER .-> traefik
+  vw --> vols[(volumes)]
+  n8n --> vols
+  vols -->|backup.sh 03:00| local[(backups/*.tar)] -->|restic, encrypted| b2[(Backblaze B2)]
+  health[health-alert.sh every 10 min] --> tg[Telegram]
+  health --> hc[healthchecks.io] -->|silence = alert| tg
+```
+
+## Design principles
+- **Fewer moving parts:** one compose file, one `.env`, host jobs in root cron; no service without a concrete need.
+- **Safe defaults:** signups closed, nothing but Traefik publishes ports, secrets only in `.env` and `/etc/eigenstack/` (700).
+- **Trust only what was tested:** bans, alerts and restores are live-tested; docs record how to repeat each test.
 
 ## Quick Start
+1. Prepare the host: [docs/host-setup.md](docs/host-setup.md) (SSH, UFW, updates, fail2ban, secrets, cron, logrotate).
+2. DNS: wildcard `*.yourdomain.de` → server IP ([docs/dns.md](docs/dns.md)).
+3. Start:
 ```bash
 git clone https://github.com/serg-markovich/eigenstack.git && cd eigenstack
 cp .env.example .env   # hosts, ACME_EMAIL, tokens, htpasswd ($$-escaped), N8N_HOST + N8N_ENCRYPTION_KEY
 make up                # requires ports 80/443 public + DNS pointing at server
 ```
+`make update` pulls the pinned images, recreates changed services and deletes images no container uses.
 
-## Status & Roadmap
+## Host baseline
+Not in Docker, but part of the security model — see [docs/host-setup.md](docs/host-setup.md):
+SSH keys-only without root login · UFW 22/80/443 (does **not** cover Docker ports — only Traefik publishes) ·
+unattended security upgrades · fail2ban (`sshd` + Traefik jails) · secrets in `/etc/eigenstack` (700) · root cron · logrotate.
 
-### Working
-- Auto-TLS via Let's Encrypt production CA; permanent HTTP→HTTPS redirect.
-- Dashboard behind basic auth; 401s logged (`addInternals`); fail2ban bans dashboard and Vaultwarden brute-force in `DOCKER-USER` (5 fails / 10 min → 1 h ban).
-- Backups: `sudo make backup` — full volumes (vaultwarden, n8n), 7-day local retention, offsite via restic → B2, one root cron (03:00).
-- Disk hygiene: container logs rotated by Docker (`x-logging`); host logs (Traefik access log, `alert.log`, `backup.log`) via `scripts/logrotate-eigenstack.conf` → `/etc/logrotate.d/eigenstack`; `make update` prunes unused images.
-
-### Known gaps
-- No external uptime check — deferred until n8n automations/public webhooks are in active use (internal checks cover containers, host, backups, TLS).
-- No metrics history (candidate: Beszel).
+## Roadmap
+- Backup auto-discovery of compose volumes + automated restore test (`make restore-test`).
+- `scripts/host-audit.sh` — read-only check of the host baseline.
+- Later: SSO (Authelia) when services without their own auth are added; external uptime check; metrics history (Beszel).
 
 ## Backup
 
@@ -77,13 +103,13 @@ make remove-service  # removes service block, unused volume declaration, env hin
 Flow: run **locally** → review diff → commit + push → on server `git pull`, set `<NAME>_HOST` in `.env` → `make up` (TLS auto; wildcard DNS already resolves). If the service keeps data: add it to `SERVICES`/`VOLUMES` in `scripts/backup.sh`; on removal delete data with `docker volume rm eigenstack_<volume>` — scripts never delete data.
 
 ## Security Notes
-- Docker socket only via socket-proxy on internal `eigen-docker-proxy` network.
-- All containers: `no-new-privileges:true`, rotated logs, memory limits; TLS ≥ 1.2, `sniStrict`, HSTS + nosniff headers (`traefik/dynamic/headers.yml`).
 - Vaultwarden `SIGNUPS_ALLOWED=false`; `/admin` protected by an argon2-hashed `ADMIN_TOKEN` (single-quoted in `.env`, see `.env.example`).
+- Traefik dashboard behind basic auth (bcrypt) + fail2ban; n8n behind its own user management (webhooks are public by design).
+- Headers live in `traefik/dynamic/headers.yml`; TLS options in `traefik/dynamic/tls.yml`.
 
 ## More Docs
 - `AGENTS.md` — AI assistant rules; `CONTEXT.md` — tech snapshot & debt.
-- Host guides: `docs/fail2ban.md` (brute-force protection), `docs/dns.md` (records, Cloudflare, TLS).
+- Host guides: `docs/host-setup.md` (host baseline), `docs/fail2ban.md` (brute-force protection), `docs/dns.md` (records, Cloudflare, TLS).
 
 ## License
 MIT
