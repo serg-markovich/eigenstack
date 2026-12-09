@@ -20,7 +20,7 @@ Verified on the VPS (2026-12-09):
 
 ## How to work (read first)
 Planned work is split into **numbered sessions** below. One session = one conversation, done in order
-(Session 3 → 4 → 5) unless the owner picks another. Within a session:
+(Session 1 → 2 → 3) unless the owner picks another. Within a session:
 1. Read the session block + §Decisions. If a fact on the server contradicts the plan → stop and ask.
 2. Check `git branch --no-merged main` first (unmerged session branches), then branch `<type>/<topic>` from `main`. Small steps; after each: `make verify`, `shellcheck scripts/*.sh`, tests
    (mock `docker`/`restic`/`curl` in the scratchpad), commit (Conventional Commits).
@@ -32,15 +32,7 @@ Planned work is split into **numbered sessions** below. One session = one conver
 ## Next
 - [ ] **GitHub:** delete any Actions secret / deploy key that belonged to the removed `deploy` account (Settings → Secrets, Deploy keys).
 
-## Session 3 — first-run wizard `make init` (code; owner answers the prompts once)
-- Interactive `scripts/init.sh`: asks base domain, ACME email, TZ, dashboard user + password; derives hosts
-  (`traefik.`/`vault.`/`n8n.<domain>`); generates secrets (`N8N_ENCRYPTION_KEY` via `openssl rand`, dashboard bcrypt
-  with `$$` escaping, Vaultwarden argon2 via `vaultwarden hash`); writes `.env` from `.env.example` (chmod 600,
-  never overwrites an existing `.env` without asking). Optional step: render host files (fail2ban jails, logrotate,
-  cron lines) with `$PWD` / `$(id -un)`, print the `sudo` commands instead of running them.
-- Goal: zero personal values anywhere in the repo; a new user gets a working `.env` without reading every comment.
-
-## Session 4 — dependencies (Dependabot; owner deploys each step)
+## Session 1 — dependencies (Dependabot; owner deploys each step)
 - Open PRs, one by one, never blind-merge: #4 vaultwarden 1.37.5 (patch, safe) · #3 traefik v3.8.0 (minor) ·
   #5 actions/checkout v7 · #6 socket-proxy `v0.5.0 → 3.4` (odd tag jump — verify upstream first) ·
   #7 n8n `1.123 → 3.5` (two majors — own plan: backup + restore-test first, read release notes, step through 2.x).
@@ -52,9 +44,17 @@ Planned work is split into **numbered sessions** below. One session = one conver
   CI-only bump (#5): CI green → merge, nothing on the VPS.
 - Order: #4 → #5 → #3, then #6 (verify the tag jump upstream first), then #7 as its own plan. Add `dependabot.yml` ignore for n8n majors.
 
-## Session 5 — CI and tests (code)
+## Session 2 — CI and tests (code)
 - `shellcheck scripts/*.sh` already runs in CI (`ci.yml`); keep it clean locally with `pip install shellcheck-py`.
 - Move the mocks for `backup.sh` / `host-audit.sh` from the scratchpad into `tests/` and run them in CI.
+
+## Session 3 — first-run wizard `make init` (code; owner answers the prompts once)
+- Interactive `scripts/init.sh`: asks base domain, ACME email, TZ, dashboard user + password; derives hosts
+  (`traefik.`/`vault.`/`n8n.<domain>`); generates secrets (`N8N_ENCRYPTION_KEY` via `openssl rand`, dashboard bcrypt
+  with `$$` escaping, Vaultwarden argon2 via `vaultwarden hash`); writes `.env` from `.env.example` (chmod 600,
+  never overwrites an existing `.env` without asking). Optional step: render host files (fail2ban jails, logrotate,
+  cron lines) with `$PWD` / `$(id -un)`, print the `sudo` commands instead of running them.
+- Goal: zero personal values anywhere in the repo; a new user gets a working `.env` without reading every comment.
 
 ## Later
 - Add a `LICENSE` file (README says MIT, file is missing) — needs a copyright holder line, owner decides the name.
