@@ -12,7 +12,7 @@ Every claim below was verified on the live server, not just configured.
 |---|---|---|
 | TLS & headers | Let's Encrypt per host, HTTP→HTTPS, TLS ≥ 1.2, `sniStrict`, HSTS + nosniff + referrer policy | `curl -sI` on every host |
 | Docker API | Only via read-only socket-proxy on an `internal` network; the socket is never mounted elsewhere | compose config |
-| Containers | `no-new-privileges`, memory limits, healthchecks, pinned images + Dependabot | `docker compose ps` → all `healthy` |
+| Containers | `no-new-privileges`, memory limits, healthchecks, pinned images + Dependabot | `make smoke` after every update |
 | Brute force | fail2ban bans dashboard + Vaultwarden login abuse in `DOCKER-USER` (UFW/`INPUT` can't see Docker ports) | live test from a phone: banned IP can't connect |
 | Backups | Nightly volume archives, always restarts services, archives verified, restic → B2 (encrypted, 7d/5w/6m) | `make restore-test` (monthly, automated) |
 | Alerting | Telegram on state change + healthchecks.io heartbeat (alerts when the host or cron is dead) | stopped n8n → alert → "resolved" |
@@ -53,9 +53,10 @@ Not in Docker, but part of the security model — see [docs/host-setup.md](docs/
 SSH keys-only without root login · UFW 22/80/443 (does **not** cover Docker ports — only Traefik publishes) ·
 unattended security upgrades · fail2ban (`sshd` + Traefik jails) · secrets in `/etc/eigenstack` (700) · root cron · logrotate.
 
+Check the host against this baseline any time: `sudo make host-audit` (read-only).
+
 ## Roadmap
-- `scripts/host-audit.sh` — read-only check of the host baseline.
-- Later: SSO (Authelia) when services without their own auth are added; external uptime check; metrics history (Beszel).
+- SSO (Authelia) when services without their own auth are added; external uptime check; metrics history (Beszel).
 
 ## Backup
 

@@ -14,6 +14,8 @@ Images are pinned to exact versions in `docker-compose.yml`. Dependabot opens a 
 | Major version (e.g. n8n 1.x → 3.x) | Own plan: backup, release notes, step through each major, one service at a time. Dependabot ignores n8n majors (`.github/dependabot.yml`); they are done by hand. |
 
 Never test several bumps at once, so a failure points to one change.
+"CI green" only means the compose file and scripts are valid — not that the new image exists or starts.
+The real check is the branch on the VPS (section 2) + `make smoke`.
 
 ## 2. Test a PR branch on the VPS
 

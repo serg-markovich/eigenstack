@@ -3,7 +3,7 @@
 Everything the stack expects **outside** Docker. Run once on a fresh VPS, then keep it as the reference.
 Commands are copy-paste ready: run them **from the repo directory** as your admin user — paths and the
 user name are filled in from `$PWD` and `$(id -un)`. `<admin>` below = the account you create in §1.
-Each section ends with a check; the reference VPS state (2026-12-09) is noted where it matters.
+Each section ends with a check.
 `sudo make host-audit` runs all of these checks at once (read-only; ✅/❌ per item, exit 1 on any ❌).
 
 ## 1. Admin user and Docker
@@ -22,7 +22,7 @@ git clone https://github.com/serg-markovich/eigenstack.git && cd eigenstack
 
 > Membership in the `docker` group is **root-equivalent**. Keep it to admin accounts only.
 > Check: `getent group docker` — every member listed must be intentional. `make host-audit` also lists every account with a login
-> shell, its SSH key fingerprints, and warns about accounts without sudo (leftover CI/deploy users) — remove them:
+> shell, its SSH key fingerprints, and warns about accounts without sudo (e.g. old CI/deploy users) — remove them:
 > `gpasswd -d <user> docker; usermod -L -s /usr/sbin/nologin <user>`, later `userdel -r <user>`.
 
 ## 2. SSH: keys only, no root
@@ -135,7 +135,7 @@ sudo timedatectl set-timezone Europe/Berlin && sudo systemctl restart fail2ban
 
 ## 10. Deploys: manual by design
 
-Updates are pulled by hand: `git pull`, review, `sudo make backup`, `make update`. Auto-deploy from GitHub Actions
+Updates are pulled by hand — procedure in [updating.md](updating.md). Auto-deploy from GitHub Actions
 (push to `main` → SSH into the VPS) is possible but **not recommended** here:
 
 - The CI key must log in as a user that can run Docker. `docker` group = root-equivalent, so a leaked secret,
@@ -148,19 +148,3 @@ If you still want it: dedicated non-admin user, key restricted in `authorized_ke
 deploy script, no `docker` group membership beyond what that script needs (prefer a socket-proxy-style limited API),
 secret scoped to a protected `production` environment with required reviewer, `make backup` before `make update`.
 A lighter alternative is a timer on the VPS that only **notifies** (Telegram) about new commits on `main`.
-Remove stale CI users and keys: `getent group docker`, `~/.ssh/authorized_keys` of every account.
-
-## Reference VPS state (2026-12-09)
-
-| Item | State |
-|---|---|
-| SSH keys-only, no root login | ✅ |
-| UFW active | ✅ |
-| `/etc/eigenstack` 700 root | ✅ |
-| Root cron (backup, health), logrotate | ✅ |
-| unattended-upgrades | ✅ |
-| fail2ban `sshd` jail (iptables) | ✅ |
-| `X11Forwarding no` | ✅ |
-| `docker` group | ✅ admin only (a leftover unused CI account was removed) |
-| Upgrades / public ports | ✅ no pending updates; only 22/80/443 listen publicly (`exim4` on loopback; unused `apache2`/`bind9` installed but off) |
-| Host timezone | UTC (optional, section 9) |

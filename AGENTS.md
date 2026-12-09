@@ -5,41 +5,49 @@ docker-socket-proxy, Vaultwarden, n8n; fail2ban + logrotate on the host; restic 
 Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 
 ## Never
-- Never commit or read `.env`; never track `traefik/certs/` (acme.json), `backups/`, `logs/`.
+- Never read, print, or commit `.env`, keys, or tokens; never track `traefik/certs/` (acme.json), `backups/`, `logs/`.
 - Never mount `/var/run/docker.sock` anywhere: Docker API only via socket-proxy (`eigen-docker-proxy` network, `internal: true`).
 - Every service keeps `security_opt: - no-new-privileges:true`.
 - Vaultwarden keeps `SIGNUPS_ALLOWED=false`.
-- Do not run commands that touch the live stack or host (`make up/down/restart/update/backup/offsite/restore`, `docker compose up/down`) unless asked.
+- Do not run commands that touch the live stack or host (`make up/down/restart/update/backup/offsite/restore/restore-test`,
+  `docker compose up/down`) unless asked.
 
 ## Commands
-- Verify (does not touch running services): `make verify` (`docker compose config --quiet`)
+- Verify (does not touch running services): `make verify` · `shellcheck scripts/*.sh`
 - Lifecycle: `make up` / `make down` / `make restart` / `make logs` / `make status` / `make update`
-- After an update: `make smoke` (read-only post-update check, exit 1 on any ❌)
-- Backups: `sudo make backup` → `scripts/backup.sh` (local tar + restic B2 + healthchecks) · `make offsite` / `make restore` (needs `/etc/eigenstack/restic.env`)
+- After an update: `make smoke` (read-only, exit 1 on any ❌)
+- Backups: `sudo make backup` · `sudo make restore-test` · `make offsite` / `make restore` (all via `scripts/backup.sh`)
+- Host: `sudo make host-audit` (read-only) · `bash scripts/health-alert.sh`
 - New service scaffold: `make add-service` / `make remove-service`
-- Health check: `bash scripts/health-alert.sh` (alerts via `/etc/eigenstack/alert.env`)
 
 ## Where things live
 - `docker-compose.yml` — single source of truth: services, networks, Traefik labels.
-- `traefik/traefik.yml` — static config (restart needed); `traefik/dynamic/` — TLS options (hot reload).
+- `traefik/traefik.yml` — static config (restart needed); `traefik/dynamic/` — TLS options and headers (hot reload).
 - `fail2ban/`, `scripts/logrotate-eigenstack.conf` — host-level, deployed manually; guides in `docs/`.
+- Image updates, rollback: `docs/updating.md` (the only place for that procedure).
 
 ## Code conventions
 - New service: `eigen-web` network + Traefik labels (`tls` + `certresolver=le`) + README entry.
+  Pin the current stable release from the upstream releases page (check the major, not just the tag date).
 - Changing fail2ban, DNS, or TLS config → update the matching guide in `docs/`.
 - New env var → add it to `.env.example` (name and placeholder only).
 
-## Dependabot PRs
-- Merging a PR does not deploy. The owner deploys: `git pull` + `make update`.
-- CI-only bumps (github-actions): CI green → merge.
-- Image bumps: read the release notes; CI green; then on the VPS check out the PR branch.
-  Stateful images (n8n, vaultwarden): run `sudo make restore-test` on the branch first (it runs the new image on a copy of real data).
-  Then backup → `make update` → services `healthy` AND a real request works (Traefik: both sites) → merge → back to `main`.
-- Major versions (n8n) and socket-proxy: own plan in CONTEXT.md, step by step, never several at once.
-- Rolling back an image does not roll back data; the backup is the way back.
+## Git
+- Anything the VPS runs (`docker-compose.yml`, `scripts/`, `traefik/`, `fail2ban/`, `Makefile`, image bumps) →
+  branch `<type>/<topic>` + PR: CI gates it, and the branch is tested on the VPS before merge.
+- Docs only (`*.md`, `docs/`, `.env.example`) → commit straight to `main`.
+- Conventional Commits in English (`feat:`, `fix:`, `docs:`, `ci:`, `chore:`).
+- Do not push, merge, tag, or release unless asked. Merging does not deploy: the owner runs `git pull` + `make update`.
 
 ## Done means
-- `make verify` passes.
+- `make verify` and `shellcheck scripts/*.sh` pass (CI runs both).
+- Docs match the code: when a change makes README, `docs/`, `.env.example` or CONTEXT.md stale, fix them in the same
+  commit (grep for the old name/value).
+
+## Docs rule
+Docs hold the current state, how to do things, and decisions with their reason — nothing else.
+History (what was fixed, removed, or found on which date) belongs in git and CHANGELOG, not in README/docs/CONTEXT.
+Do not document planned work as done; delete finished items instead of marking them.
 
 ## Context
 Read `CONTEXT.md` before planning, multi-file changes, or any task touching
@@ -50,10 +58,5 @@ status, roadmap, or past decisions. Skip it for small single-file fixes covered 
 After work that changes state, update §Now / §Next and remove the finished session block.
 
 ## Workspace baseline
-- Docs and commits in English. Conventional Commits (`feat:`, `fix:`, `docs:`, `ci:`, `chore:`).
-- Never read, print, or commit `.env`, keys, or tokens.
 - Small, scoped changes; do not refactor unrelated code.
 - Behavior change → add or update a test where the repo has tests; user-visible change → update docs.
-- Keep docs true to the code: when a change makes README, `docs/`, `.env.example` or CONTEXT.md stale, fix them in the same
-  commit (grep for the old name/value). Do not document planned work as done; remove finished items instead of leaving them.
-- Do not push, merge, tag, or release unless asked. Cloud/remote session: work on a branch, open a PR.
