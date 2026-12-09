@@ -18,7 +18,7 @@ Planned work is split into **numbered sessions** below. One session = one conver
 unless the owner picks another. Within a session:
 1. Read the session block + §Decisions. If a fact on the server contradicts the plan → stop and ask.
 2. Check `git branch --no-merged main` first, then branch per AGENTS.md §Git. Small steps; after each: `make verify`,
-   `make lint`, tests (mock `docker`/`restic`/`curl` in the scratchpad), commit.
+   `make lint`, `make test`, commit.
 3. Server: read-only over SSH only (never write host/IP/key into the repo).
    Anything with `sudo`, cron, or the live stack goes into an **Owner deploy** block of ready-to-paste commands.
 4. No push / merge / tag — give the owner the commands. Never read `.env`, `/etc/eigenstack/*`, `backups/`.
@@ -26,11 +26,6 @@ unless the owner picks another. Within a session:
 
 ## Next
 - n8n, once it is used: run the task runner as an external container (internal mode is deprecated).
-
-## Session 2 — CI and tests (code)
-- CI's shellcheck (ubuntu-latest) is older than `koalaman/shellcheck:stable`: pin one version for CI and local use.
-  The newer one warns SC2337 (`cmd | grep -q` race under pipefail) 3× in `host-audit.sh` → use `<<<`.
-- Move the mocks for `backup.sh` / `host-audit.sh` / `smoke.sh` from the scratchpad into `tests/` and run them in CI.
 
 ## Session 3 — first-run wizard `make init` (code; owner answers the prompts once)
 - Interactive `scripts/init.sh`: asks base domain, ACME email, TZ, dashboard user + password; derives hosts
@@ -64,3 +59,8 @@ unless the owner picks another. Within a session:
 - Fewer moving parts; lightweight monitoring (healthchecks + Telegram); external uptime monitoring deferred (see Later).
 - Deploys stay manual (`git pull` + `make update` over SSH); no push-triggered auto-deploy (reasons: `docs/host-setup.md` §10).
 - n8n majors are done by hand, not by Dependabot (`.github/dependabot.yml` ignore); see `docs/updating.md`.
+- Script tests are plain bash with mocks on `PATH` (no bats), run by `make test` in a throw-away container
+  (`--network none`, no Docker socket, repo read-only): a forgotten mock can never reach the live stack or host,
+  and `host-audit` cases can write `/etc` fixtures as root. `tests/run.sh` refuses to run outside that container.
+- Tool images used by `make lint` / `make test` are pinned by tag + digest in the Makefile (Dependabot does not see
+  them): bump by hand, tag and digest together.

@@ -3,6 +3,9 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+- Script tests in `tests/` (`make test`, also in CI): `backup.sh` (stop/archive/restart order, services restarted and `/fail` on any failure, volume discovery and opt-out, retention, restore-test isolation/cleanup/SQLite check), `smoke.sh` (every ❌/⚠️ path) and `host-audit.sh` (every section). Run in a throw-away container: no network, no Docker socket, repo read-only.
+- shellcheck pinned to `v0.12.0` (by digest) for CI and local use: `make lint`.
+- `host-audit`: `cmd | grep -q` under `pipefail` could report a false result when the command got SIGPIPE (e.g. a `logrotate -d` error or a user cron job counted as clean); now uses here-strings.
 - `make restore-test` first removes leftovers of a run that died without cleanup (`eigenrt-*` containers/volumes, `restore-test/run-*`).
 - n8n `1.123.102 → 3.6.0` as a fresh install (instance was unused; old volume kept only in the backup). 3.x defaults: task runners, `$env` blocked in Code, Execute Command disabled, CSP enforced.
 - Images: traefik `v3.6.1 → v3.8.0`, vaultwarden `1.37.2 → 1.37.5` (deployed 2026-12-09, `make smoke` green).

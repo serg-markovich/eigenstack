@@ -17,6 +17,7 @@ Every claim below was verified on the live server, not just configured.
 | Backups | Nightly volume archives, always restarts services, archives verified, restic → B2 (encrypted, 7d/5w/6m) | `make restore-test` (monthly, automated) |
 | Alerting | Telegram on state change + healthchecks.io heartbeat (alerts when the host or cron is dead) | stopped n8n → alert → "resolved" |
 | Disk hygiene | Docker log rotation, logrotate for host logs, unused images pruned on update | `docker inspect`, `logrotate -d` |
+| Scripts | `backup.sh`, `host-audit.sh`, `smoke.sh` tested with mocked `docker`/`restic`/`curl` in an isolated container; pinned shellcheck | CI on every PR: `make lint` + `make test` |
 
 ```mermaid
 flowchart LR

@@ -22,3 +22,6 @@ jobs:
 
       - name: Shellcheck scripts (pinned version, see Makefile)
         run: make lint
+
+      - name: Script tests (mocked docker/restic/curl, isolated container)
+        run: make test

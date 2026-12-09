@@ -13,7 +13,7 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
   `docker compose up/down`) unless asked.
 
 ## Commands
-- Verify (does not touch running services): `make verify` · `make lint` (shellcheck, pinned in Makefile)
+- Verify (does not touch running services): `make verify` · `make lint` (shellcheck, pinned in Makefile) · `make test`
 - Lifecycle: `make up` / `make down` / `make restart` / `make logs` / `make status` / `make update`
 - After an update: `make smoke` (read-only, exit 1 on any ❌)
 - Backups: `sudo make backup` · `sudo make restore-test` · `make offsite` / `make restore` (all via `scripts/backup.sh`)
@@ -40,7 +40,8 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 - Do not push, merge, tag, or release unless asked. Merging does not deploy: the owner runs `git pull` + `make update`.
 
 ## Done means
-- `make verify` and `make lint` pass (CI runs both).
+- `make verify`, `make lint` and `make test` pass (CI runs `lint` and `test`, plus `compose config` with `.env.example`).
+- Behavior change in `backup.sh` / `host-audit.sh` / `smoke.sh` → add or update a case in `tests/test-<script>.sh`.
 - Docs match the code: when a change makes README, `docs/`, `.env.example` or CONTEXT.md stale, fix them in the same
   commit (grep for the old name/value).
 
