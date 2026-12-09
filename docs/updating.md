@@ -33,7 +33,7 @@ make smoke                    # exit 0 = all ✅ (details below)
 ```
 
 `make smoke` (`scripts/smoke.sh`, no sudo, read-only) checks:
-- every service runs the image tag from `docker-compose.yml`, is `healthy`, has 0 restarts;
+- every service runs the image tag from `docker-compose.yml`, is `healthy` (waits up to 120 s for first healthchecks), has 0 restarts;
 - no error/panic/fatal lines in the logs of the last `SINCE` (default `30m`, e.g. `make smoke SINCE=2h`);
 - every Traefik host: HTTPS answers (not 5xx/404), valid certificate ≥ 14 days, HTTP → HTTPS redirect;
 - Traefik access log: no 5xx since Traefik started, JSON key order still matches the fail2ban filters.

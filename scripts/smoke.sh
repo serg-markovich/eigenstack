@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Post-update smoke test: is the running stack really what compose says, and does it work from outside?
 # Usage: make smoke [SINCE=30m]   (no sudo; read-only; run on the VPS after `make update` / a service bump)
-#   1. every compose service running the image tag from docker-compose.yml, healthy, 0 restarts
+#   1. every compose service running the image tag from docker-compose.yml, healthy (waits up to WAIT=120s), 0 restarts
 #   2. no error/panic/fatal lines in container logs since $SINCE
 #   3. every Traefik Host(): HTTPS answers (<500, not 404), valid cert, days left; HTTP redirects to HTTPS
 #   4. Traefik access log: 5xx count since Traefik started; fail2ban regexes still match the log format
@@ -20,6 +20,13 @@ warn() { echo "⚠️  $*"; }
 cfg="$(docker compose config 2>/dev/null)" || { bad "docker compose config failed"; exit 1; }
 
 echo "== containers"
+# a freshly recreated container stays "starting" until its first healthcheck (interval 30s): wait up to WAIT seconds
+WAIT="${WAIT:-120}"
+for _ in $(seq "$((WAIT / 5))"); do
+    states="$(docker compose ps -q 2>/dev/null | xargs -r docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}')"
+    grep -qx starting <<<"$states" || break
+    echo "   … waiting for healthchecks"; sleep 5
+done
 for svc in $(docker compose config --services 2>/dev/null); do
     # image of this service only (`config --images svc` also lists its depends_on images)
     want="$(awk -v s="  $svc:" '/^[a-z]/ { in_s = ($0 == "services:") } in_s && /^  [^ ]/ { cur = $0 }
@@ -34,11 +41,13 @@ for svc in $(docker compose config --services 2>/dev/null); do
 done
 
 echo "== logs since $SINCE"
+# ANSI colours stripped first: Traefik's console log prints levels as coloured " ERR " / " FTL "
+err_re='level=(error|fatal)|\[error\]| (ERR|FTL|PNC) |panic|fatal|exception'
 for svc in $(docker compose config --services 2>/dev/null); do
-    n="$(docker compose logs --since "$SINCE" --no-log-prefix "$svc" 2>&1 | grep -ciE 'level=(error|fatal)|\[error\]|panic|fatal|exception' || true)"
-    if [ "$n" -gt 0 ]; then
-        warn "$svc: $n error line(s):"
-        docker compose logs --since "$SINCE" --no-log-prefix "$svc" 2>&1 | grep -iE 'level=(error|fatal)|\[error\]|panic|fatal|exception' | tail -3 | sed 's/^/     /'
+    errs="$(docker compose logs --since "$SINCE" --no-log-prefix "$svc" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -iE "$err_re" || true)"
+    if [ -n "$errs" ]; then
+        warn "$svc: $(grep -c . <<<"$errs") error line(s) (one-off errors during a restart are normal; repeating ones are not):"
+        tail -3 <<<"$errs" | cut -c1-200 | sed 's/^/     /'
     else ok "$svc: no errors"; fi
 done
 
