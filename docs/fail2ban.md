@@ -9,7 +9,7 @@ Host-level (not in Docker). Two jails read the Traefik JSON access log:
 ```bash
 sudo apt update && sudo apt install fail2ban
 sudo cp fail2ban/filter.d/traefik-*.conf /etc/fail2ban/filter.d/
-sudo cp fail2ban/jail.d/traefik-*.conf /etc/fail2ban/jail.d/
+sudo cp fail2ban/jail.d/*.conf /etc/fail2ban/jail.d/   # traefik-* jails + sshd override (iptables instead of nftables)
 ```
 
 ## Configure the jail
@@ -17,7 +17,8 @@ sudo cp fail2ban/jail.d/traefik-*.conf /etc/fail2ban/jail.d/
 Edit `logpath` in **both** `/etc/fail2ban/jail.d/traefik-dashboard.conf` and `traefik-vaultwarden.conf`:
 
 ```text
-logpath = /home/serg/eigenstack/logs/traefik/access.log
+logpath = /path/to/eigenstack/logs/traefik/access.log   # real path — or run from the repo dir:
+#   sudo sed -i "s#/path/to/eigenstack#$PWD#" /etc/fail2ban/jail.d/traefik-*.conf
 backend = auto
 ```
 

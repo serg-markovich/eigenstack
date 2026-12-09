@@ -3,6 +3,10 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+- No personal paths/users in the repo: host templates use `/path/to/eigenstack` + `YOUR_USER`; `docs/host-setup.md` fills them from `$PWD`/`$(id -un)`; cron install is copy-paste and idempotent.
+- `docs/host-setup.md`: host baseline (SSH, UFW + Docker caveat, unattended-upgrades, fail2ban, secrets, root cron, logrotate) with checks and the reference VPS state.
+- `fail2ban/jail.d/sshd.conf`: stock `[sshd]` jail uses iptables instead of the nftables action that fails on some hosts.
+- README rewritten for the public repo: "What you get" (with how each item was verified), architecture diagram, design principles, host baseline.
 - `make update` now runs `docker image prune -af` (old image versions were never removed).
 - logrotate template renamed to `scripts/logrotate-eigenstack.conf`; also rotates `logs/alert.log` and `backups/backup.log`.
 
