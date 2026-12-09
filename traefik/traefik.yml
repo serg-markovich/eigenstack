@@ -9,6 +9,9 @@ api:
   dashboard: true
   insecure: false
 
+# /ping on the internal `traefik` entrypoint (:8080, not published) for `traefik healthcheck`
+ping: {}
+
 log:
   level: INFO
 
@@ -29,6 +32,8 @@ entryPoints:
   websecure:
     address: ":443"
     http:
+      middlewares:
+        - security-headers@file   # traefik/dynamic/headers.yml
       tls:
         certResolver: le
 

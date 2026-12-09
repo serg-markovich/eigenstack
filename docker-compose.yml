@@ -7,6 +7,15 @@
 #   make status   → show running containers
 # =============================================================================
 
+name: eigenstack
+
+# Shared log rotation: without limits json-file logs grow forever.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 networks:
   eigen-web:
     name: eigen-web
@@ -26,7 +35,7 @@ services:
   # Only exposes read-only container/network APIs
   # ---------------------------------------------------------------------------
   socket-proxy:
-    image: tecnativa/docker-socket-proxy:latest
+    image: tecnativa/docker-socket-proxy:v0.5.0
     container_name: eigenstack-socket-proxy
     restart: unless-stopped
     networks:
@@ -36,18 +45,23 @@ services:
     environment:
       CONTAINERS: 1
       NETWORKS: 1
-      SERVICES: 1
-      TASKS: 1
       # Everything else denied by default
       POST: 0
+    logging: *default-logging
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "2375"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     security_opt:
       - no-new-privileges:true
 
   # ---------------------------------------------------------------------------
   # Traefik v3
-  # Reverse proxy + automatic TLS (mkcert locally, Let's Encrypt on prod)
+  # Reverse proxy + automatic TLS (Let's Encrypt)
   # ---------------------------------------------------------------------------
-  traefik: 
+  traefik:
     image: traefik:v3.6.1
     container_name: eigenstack-traefik
     restart: unless-stopped
@@ -67,7 +81,6 @@ services:
     environment:
       - TZ=${TZ}
       - TRAEFIK_CERTIFICATESRESOLVERS_LE_ACME_EMAIL=${ACME_EMAIL}
-      - DOCKER_API_VERSION=1.54
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.dashboard.rule=Host(`${TRAEFIK_DASHBOARD_HOST}`)"
@@ -77,28 +90,15 @@ services:
       - "traefik.http.routers.dashboard.middlewares=dashboard-auth"
       - "traefik.http.middlewares.dashboard-auth.basicauth.users=${TRAEFIK_DASHBOARD_AUTH}"
       - "traefik.http.routers.dashboard.entrypoints=websecure"
+    logging: *default-logging
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     security_opt:
       - no-new-privileges:true
-
-  # ---------------------------------------------------------------------------
-  # Whoami — test service
-  # Verify Traefik routing works before adding real apps
-  # Remove after validation
-  # ---------------------------------------------------------------------------
-  # whoami service disabled for production mode
-  # whoami:
-  #   image: traefik/whoami:latest
-  #   container_name: eigenstack-whoami
-  #   restart: unless-stopped
-  #   networks:
-  #     - eigen-web
-  #   labels:
-  #     - "traefik.enable=true"
-  #     - "traefik.http.routers.whoami.rule=Host(`whoami.${BASE_DOMAIN}`)"
-  #     - "traefik.http.routers.whoami.tls=true"
-  #     - "traefik.http.routers.whoami.entrypoints=websecure"
-  #   security_opt:
-  #     - no-new-privileges:true
 
   # ---------------------------------------------------------------------------
   # Vaultwarden
@@ -106,7 +106,7 @@ services:
   # Lightweight (~10MB), DSGVO-friendly
   # ---------------------------------------------------------------------------
   vaultwarden:
-    image: vaultwarden/server:latest
+    image: vaultwarden/server:1.37.2
     container_name: eigenstack-vaultwarden
     restart: unless-stopped
     networks:
@@ -118,24 +118,17 @@ services:
       - DOMAIN=https://${VAULTWARDEN_HOST}
       - ADMIN_TOKEN=${VAULTWARDEN_ADMIN_TOKEN}
       - SIGNUPS_ALLOWED=false    # disable public registration
-      - WEBSOCKET_ENABLED=true
       - LOG_LEVEL=warn
     labels:
       - "traefik.enable=true"
-      # Main UI
       - "traefik.http.routers.vaultwarden.rule=Host(`${VAULTWARDEN_HOST}`)"
       - "traefik.http.routers.vaultwarden.tls=true"
       - "traefik.http.routers.vaultwarden.tls.certresolver=le"
       - "traefik.http.routers.vaultwarden.entrypoints=websecure"
       - "traefik.http.routers.vaultwarden.service=vaultwarden"
       - "traefik.http.services.vaultwarden.loadbalancer.server.port=80"
-      # WebSocket (needed for live sync)
-      - "traefik.http.routers.vaultwarden-ws.rule=Host(`${VAULTWARDEN_HOST}`) && Path(`/notifications/hub`)"
-      - "traefik.http.routers.vaultwarden-ws.tls=true"
-      - "traefik.http.routers.vaultwarden-ws.tls.certresolver=le"
-      - "traefik.http.routers.vaultwarden-ws.entrypoints=websecure"
-      - "traefik.http.routers.vaultwarden-ws.service=vaultwarden-ws"
-      - "traefik.http.services.vaultwarden-ws.loadbalancer.server.port=3012"
+    logging: *default-logging
+    mem_limit: 256m
     security_opt:
       - no-new-privileges:true
 
@@ -160,6 +153,7 @@ services:
       - WEBHOOK_URL=https://${N8N_HOST}/
       - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY}
       - N8N_SECURE_COOKIE=true
+      - N8N_PROXY_HOPS=1          # behind Traefik: trust X-Forwarded-For for client IPs
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.n8n.rule=Host(`${N8N_HOST}`)"
@@ -168,5 +162,13 @@ services:
       - "traefik.http.routers.n8n.entrypoints=websecure"
       - "traefik.http.routers.n8n.service=n8n"
       - "traefik.http.services.n8n.loadbalancer.server.port=5678"
+    logging: *default-logging
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:5678/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     security_opt:
       - no-new-privileges:true

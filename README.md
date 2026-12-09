@@ -1,7 +1,7 @@
 # eigenstack
 
 ## Status
-MAINTENANCE — personal infra stack, deployed and stable on a VPS; only hardening tasks remain.
+MAINTENANCE — personal infra stack on a VPS. Hardening (bans, backups, health alerts, log rotation) done; external uptime monitoring still to set up.
 
 ## Overview
 Self-hosted personal cloud via Docker Compose; single `.env` configures everything.
@@ -9,20 +9,12 @@ Self-hosted personal cloud via Docker Compose; single `.env` configures everythi
 - docker-socket-proxy — read-only Docker API access; direct socket never mounted.
 - Vaultwarden — self-hosted Bitwarden-compatible password manager (signups disabled).
 - n8n — workflow automation (own user management; webhook host is public by design).
-- Host-level fail2ban + logrotate — dashboard brute-force protection, log retention.
+- Host-level fail2ban + logrotate — dashboard and Vaultwarden brute-force protection, log retention.
 
-## Quick Start (local)
+## Quick Start
 ```bash
-sudo apt install mkcert
 git clone https://github.com/serg-markovich/eigenstack.git && cd eigenstack
-cp .env.example .env   # set BASE_DOMAIN, hosts, tokens
-make setup-local       # mkcert CA + certs + /etc/hosts
-make up                # verify: curl -k https://vault.eigenstack.local
-```
-
-## Quick Start (production)
-```bash
-cp .env.example .env   # prod hosts, ACME_EMAIL, tokens, htpasswd ($$-escaped), N8N_HOST + N8N_ENCRYPTION_KEY
+cp .env.example .env   # hosts, ACME_EMAIL, tokens, htpasswd ($$-escaped), N8N_HOST + N8N_ENCRYPTION_KEY
 make up                # requires ports 80/443 public + DNS pointing at server
 ```
 
@@ -30,18 +22,20 @@ make up                # requires ports 80/443 public + DNS pointing at server
 
 ### Working
 - Auto-TLS via Let's Encrypt production CA; permanent HTTP→HTTPS redirect.
-- Dashboard behind basic auth; 401s logged (`addInternals`) and banned by fail2ban (5 fails / 10 min → 1 h ban).
-- Backups: `make backup` — full volumes (vaultwarden, n8n), 7-day retention, cron-ready (03:00); offsite via restic → B2.
+- Dashboard behind basic auth; 401s logged (`addInternals`); fail2ban bans dashboard and Vaultwarden brute-force in `DOCKER-USER` (5 fails / 10 min → 1 h ban).
+- Backups: `sudo make backup` — full volumes (vaultwarden, n8n), 7-day local retention, offsite via restic → B2, one root cron (03:00).
 - Access-log rotation via host logrotate template (`scripts/logrotate-traefik.conf`).
 
-### Broken / Incomplete
-- Deprecated websocket config: `WEBSOCKET_ENABLED` + port-3012 router.
-- Trivy in CI cannot fail the build (no `--exit-code`); images use `latest` tags (except n8n).
+### Known gaps
+- No external uptime check (planned: healthchecks.io + UptimeRobot); no metrics history (candidate: Beszel).
 
 ## Backup
 
-Local: `make backup` → `backups/*.tar.gz` (full volumes; services stopped briefly); 7-day retention.
-Cron (user): `0 3 * * * cd ~/eigenstack && make backup >> ~/eigenstack/backups/backup.log 2>&1`
+`scripts/backup.sh` (run as root, `sudo make backup`): stops vaultwarden + n8n, writes plain `backups/<service>-<ts>.tar` per volume (no gzip, so restic can deduplicate), verifies each archive, **always** starts the services again (EXIT trap), prunes local archives >7 days, then pushes offsite via restic and pings healthchecks.io once the whole chain succeeded (`/fail` otherwise).
+
+Cron (root, replaces the old two-job setup): `0 3 * * * /bin/bash /home/serg/eigenstack/scripts/backup.sh >> /home/serg/eigenstack/backups/backup.log 2>&1`
+
+Restore a volume archive: `tar xf backups/<file>.tar -C <target-dir>` (older archives are `.tar.gz` → `tar xzf`).
 
 ### Offsite (restic → Backblaze B2)
 
@@ -59,13 +53,15 @@ sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic init'
 sudo make offsite && sudo make restore   # first run + restore drill
 ```
 
-Cron (root): `30 3 * * * /bin/bash /home/serg/eigenstack/scripts/restic-offsite.sh >> /home/serg/eigenstack/backups/offsite.log 2>&1`
+Offsite upload is part of `backup.sh`; `make offsite` runs it standalone (it pings healthchecks itself in that case).
 
 Retention: 7 daily / 5 weekly / 6 monthly. Monthly: `sudo make restore`, verify `restore-test/`, plus integrity check: `sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic check'`.
 
 ## Monitoring (lightweight)
 - **Backup dead-man switch**: restic script pings healthchecks.io (success + `/fail`); missing ping = email. Add `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` to `/etc/eigenstack/restic.env`.
-- **Resource alerts**: `scripts/health-alert.sh` (cron `0 */4 * * *`, log → `logs/alert.log`) — disk >80%, memory >85%, stopped/unhealthy containers, TLS <14 days → Telegram (`TG_BOT_TOKEN` + `TG_CHAT_ID` in `/etc/eigenstack/alert.env`, chmod 600; bot via @BotFather, chat id via `getUpdates`).
+- **Health alerts + host heartbeat**: `scripts/health-alert.sh` (root cron every 10 min, log → `logs/alert.log`) checks Docker daemon, every compose service (missing / not running / unhealthy), disk >80%, memory >85% (available), TLS <14 days. Telegram fires only when the set of issues changes (plus a 24 h reminder and a "resolved" message). It pings `HEALTHCHECKS_URL` on **every** run (`/fail` on issues), so a dead host or dead cron also alerts via healthchecks.io.
+  - Setup in `/etc/eigenstack/alert.env` (chmod 600): `TG_BOT_TOKEN`, `TG_CHAT_ID` (bot via @BotFather, chat id via `getUpdates`), `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` (a separate check from the backup one).
+  - Cron (root): `*/10 * * * * /bin/bash /home/serg/eigenstack/scripts/health-alert.sh >> /home/serg/eigenstack/logs/alert.log 2>&1`
 
 ## Adding & removing services
 
@@ -78,8 +74,8 @@ Flow: run **locally** → review diff → commit + push → on server `git pull`
 
 ## Security Notes
 - Docker socket only via socket-proxy on internal `eigen-docker-proxy` network.
-- All containers: `no-new-privileges:true`; TLS ≥ 1.2, `sniStrict`.
-- Vaultwarden `SIGNUPS_ALLOWED=false`; admin token required; signups closed.
+- All containers: `no-new-privileges:true`, rotated logs, memory limits; TLS ≥ 1.2, `sniStrict`, HSTS + nosniff headers (`traefik/dynamic/headers.yml`).
+- Vaultwarden `SIGNUPS_ALLOWED=false`; `/admin` protected by an argon2-hashed `ADMIN_TOKEN` (single-quoted in `.env`, see `.env.example`).
 
 ## More Docs
 - `AGENTS.md` — AI assistant rules; `CONTEXT.md` — tech snapshot & debt.

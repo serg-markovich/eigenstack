@@ -1,18 +1,20 @@
-# fail2ban — dashboard brute-force protection
+# fail2ban — brute-force protection
 
-Host-level (not in Docker). Bans IPs that hit the Traefik dashboard with repeated 401s.
+Host-level (not in Docker). Two jails read the Traefik JSON access log:
+- `traefik-dashboard` — repeated 401s on the dashboard.
+- `traefik-vaultwarden` — repeated failed logins (`POST /identity/connect/token` → 400).
 
 ## Install
 
 ```bash
 sudo apt update && sudo apt install fail2ban
-sudo cp fail2ban/filter.d/traefik-dashboard.conf /etc/fail2ban/filter.d/
-sudo cp fail2ban/jail.d/traefik-dashboard.conf /etc/fail2ban/jail.d/
+sudo cp fail2ban/filter.d/traefik-*.conf /etc/fail2ban/filter.d/
+sudo cp fail2ban/jail.d/traefik-*.conf /etc/fail2ban/jail.d/
 ```
 
 ## Configure the jail
 
-Edit `/etc/fail2ban/jail.d/traefik-dashboard.conf`:
+Edit `logpath` in **both** `/etc/fail2ban/jail.d/traefik-dashboard.conf` and `traefik-vaultwarden.conf`:
 
 ```text
 logpath = /home/serg/eigenstack/logs/traefik/access.log
@@ -22,27 +24,45 @@ backend = auto
 - `backend = auto` — fail2ban polls the file. Required: Ubuntu's default `systemd` backend only reads journald, and the access log is a plain file.
 - Optional: `ignoreip = 127.0.0.1/8 ::1 <your-ip>` to avoid self-lockout.
 
+## Why `chain = DOCKER-USER`
+
+Traffic to Docker-published ports (80/443) is DNAT'ed and routed through the `FORWARD` chain, never `INPUT`. Ubuntu's default `banaction = nftables` (from `defaults-debian.conf`) and the plain iptables default (`chain = INPUT`) therefore ban **nothing** for container traffic — the jail counts failures and reports bans, but the IP keeps connecting. The jails here override this with `banaction = iptables-multiport` + `chain = DOCKER-USER`, which Docker evaluates first for forwarded packets.
+
 ## Start and verify
 
 ```bash
-sudo systemctl enable --now fail2ban
+sudo systemctl enable --now fail2ban      # after changes: sudo fail2ban-client reload
 sudo fail2ban-client status traefik-dashboard
+sudo fail2ban-client status traefik-vaultwarden
+sudo iptables -S DOCKER-USER              # expect: -A DOCKER-USER -p tcp -m multiport --dports 80,443 -j f2b-traefik-*
 ```
 
-Report fields: `Total failed` = matched 401 events; `Total banned` = bans applied. Defaults: 5 failures in 10 min → 1 h ban.
+Report fields: `Total failed` = matched events; `Total banned` = bans applied (not proof that traffic is blocked — see live test). Defaults: 5 failures in 10 min → 1 h ban.
 
 ## How matching works
 
 - Filter parses the Traefik **JSON** access log. Preconditions (both set in `traefik/traefik.yml`): `accessLog.format: json` and `accessLog.addInternals: true` — without `addInternals` the dashboard router's 401s are not logged.
-- `failregex` matches: `ClientHost` + `DownstreamStatus: 401` + `RouterName: dashboard@docker`. A 401 from any other router (e.g. `vaultwarden@docker`) does **not** match.
+- Dashboard `failregex`: `ClientHost` + `DownstreamStatus: 401` + `RouterName: dashboard@docker`. A 401 from any other router does **not** match.
+- Vaultwarden `failregex`: `ClientHost` + `DownstreamStatus: 400` + `POST /identity/connect/token` + `RouterName: vaultwarden@docker` (wrong password).
 
-## Test the filter manually
+## Test the filters manually
 
 ```bash
 sudo fail2ban-regex ~/eigenstack/logs/traefik/access.log /etc/fail2ban/filter.d/traefik-dashboard.conf
+sudo fail2ban-regex ~/eigenstack/logs/traefik/access.log /etc/fail2ban/filter.d/traefik-vaultwarden.conf
 ```
 
-Expect matches only for `dashboard@docker` 401 lines. Run this after Traefik/fail2ban config changes.
+Expect matches only for the respective router's lines. Run this after Traefik/fail2ban config changes.
+
+## Live test (proves the ban actually blocks)
+
+From a **different IP** (phone on mobile data, not your own host):
+1. Enter 6 wrong passwords on the dashboard (basic-auth prompt) — or 6 wrong logins on the Vaultwarden login page.
+2. On the server: the IP appears in `sudo fail2ban-client status <jail>` under `Banned IP list` and in `sudo iptables -S f2b-<jail>`.
+3. Reload the page from the phone: it must **hang / time out**. Seeing the login prompt or a 401 again means the ban is not effective.
+4. Unban: `sudo fail2ban-client set <jail> unbanip <ip>`.
+
+Note: Vaultwarden also rate-limits logins itself, so test the Vaultwarden jail with 6+ attempts, not 5.
 
 ## Extending
 

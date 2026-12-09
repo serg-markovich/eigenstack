@@ -21,6 +21,8 @@ set -a
 set +a
 
 ping_hc() {
+    # NO_HC_PING=1: called from backup.sh, which pings after the whole chain
+    [ -n "${NO_HC_PING:-}" ] && return 0
     [ -z "${HEALTHCHECKS_URL:-}" ] && return 0
     curl -fsS -m 10 "${HEALTHCHECKS_URL}${1}" >/dev/null 2>&1 || true
 }
