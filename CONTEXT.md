@@ -12,7 +12,7 @@ Defects found by the 2026-12-09 audit and fixed in the branch (verify after depl
   → root cron, rewritten (Docker down, missing containers, heartbeat, state-change alerts).
 - Backup could leave vaultwarden/n8n stopped on failure → `scripts/backup.sh` with EXIT trap; one root cron.
 - No log rotation / memory limits / healthchecks / HSTS; `latest` tags → fixed in compose + Traefik config.
-- Verified 2026-12-09: dashboard jail bans via `DOCKER-USER` (live test from a phone: page unreachable). `f2b-*` chains appear lazily on first ban.
+- Verified 2026-12-09: dashboard jail bans via `DOCKER-USER` (live test from a phone: page unreachable). `traefik-vaultwarden` jail also confirmed by the owner (6 wrong logins → banned). `f2b-*` chains appear lazily on first ban.
 - Server facts: virtualization is **openvz** (iptables works), Docker 29.7.2, `iptables` is **legacy** (DOCKER-USER lives there), fail2ban 1.0.2,
   4 GB RAM / no swap, disk 8%. n8n uses ~270 MB, others ~30 MB.
 
