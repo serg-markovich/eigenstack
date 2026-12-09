@@ -78,7 +78,7 @@ Check: `sudo fail2ban-client status` → `sshd, traefik-dashboard, traefik-vault
 
 ```bash
 sudo install -d -m 700 /etc/eigenstack
-sudo install -m 600 /dev/null /etc/eigenstack/restic.env   # B2 + restic password + HEALTHCHECKS_URL (backup check)
+sudo install -m 600 /dev/null /etc/eigenstack/restic.env   # B2 + restic password + HEALTHCHECKS_URL (backup) + HEALTHCHECKS_RESTORE_URL (restore test)
 sudo install -m 600 /dev/null /etc/eigenstack/alert.env    # TG_BOT_TOKEN, TG_CHAT_ID, HEALTHCHECKS_URL (host check)
 ```
 
@@ -87,17 +87,18 @@ Check: `sudo stat -c '%a %U' /etc/eigenstack /etc/eigenstack/*` → `700 root`, 
 
 ## 7. Scheduled jobs (root cron)
 
-Both jobs need root (they read `/etc/eigenstack/*` and write root-owned `logs/`):
+All jobs need root (they read `/etc/eigenstack/*` and write root-owned `logs/`):
 
 ```bash
 { sudo crontab -l 2>/dev/null | grep -v eigenstack/scripts/
   echo "0 3 * * *    /bin/bash $PWD/scripts/backup.sh >> $PWD/backups/backup.log 2>&1"
+  echo "0 4 1 * *    /bin/bash $PWD/scripts/backup.sh test >> $PWD/backups/backup.log 2>&1"
   echo "*/10 * * * * /bin/bash $PWD/scripts/health-alert.sh >> $PWD/logs/alert.log 2>&1"
 } | sudo crontab -
 ```
 Re-running is safe: old eigenstack lines are replaced, other root jobs are kept.
 
-Check: `sudo crontab -l | grep eigenstack` → two lines; `crontab -l` (user) has no eigenstack jobs.
+Check: `sudo crontab -l | grep eigenstack` → three lines; `crontab -l` (user) has no eigenstack jobs.
 
 ## 8. Log rotation
 
