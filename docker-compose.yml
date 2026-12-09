@@ -62,7 +62,7 @@ services:
   # Reverse proxy + automatic TLS (Let's Encrypt)
   # ---------------------------------------------------------------------------
   traefik:
-    image: traefik:v3.6.1
+    image: traefik:v3.8.0
     container_name: eigenstack-traefik
     restart: unless-stopped
     depends_on:
