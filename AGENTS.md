@@ -18,7 +18,6 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 - After an update: `make smoke` (read-only, exit 1 on any ❌)
 - Backups: `sudo make backup` · `sudo make restore-test` · `make offsite` / `make restore` (all via `scripts/backup.sh`)
 - Host: `sudo make host-audit` (read-only) · `bash scripts/health-alert.sh`
-- New service scaffold: `make add-service` / `make remove-service`
 
 ## Where things live
 - `docker-compose.yml` — single source of truth: services, networks, Traefik labels.
@@ -27,7 +26,8 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 - Image updates, rollback: `docs/updating.md` (the only place for that procedure).
 
 ## Code conventions
-- New service: `eigen-web` network + Traefik labels (`tls` + `certresolver=le`) + README entry.
+- New service: copy an existing block; checklist in README §Adding & removing services (`eigen-web`, Traefik labels with
+  `tls` + `certresolver=le`, `mem_limit`, `healthcheck`, `no-new-privileges`) + README entry.
   Pin the current stable release from the upstream releases page (check the major, not just the tag date).
 - Changing fail2ban, DNS, or TLS config → update the matching guide in `docs/`.
 - New env var → add it to `.env.example` (name and placeholder only).
