@@ -118,7 +118,7 @@ Flow: run **locally** → review diff → commit + push → on server `git pull`
 
 ## More Docs
 - `AGENTS.md` — AI assistant rules; `CONTEXT.md` — tech snapshot & debt.
-- Host guides: `docs/host-setup.md` (host baseline), `docs/fail2ban.md` (brute-force protection), `docs/dns.md` (records, Cloudflare, TLS).
+- Host guides: `docs/host-setup.md` (host baseline), `docs/fail2ban.md` (brute-force protection), `docs/dns.md` (records, Cloudflare, TLS), `docs/updating.md` (image updates and rollback), [SECURITY.md](SECURITY.md) (reporting).
 
 ## License
-MIT
+MIT — see [LICENSE](LICENSE).

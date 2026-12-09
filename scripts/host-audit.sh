@@ -81,6 +81,15 @@ else
     bad "docker not found"
 fi
 
+if have ss; then
+    # Anything reachable from outside must be SSH or Traefik; loopback listeners (e.g. local MTA) are fine.
+    public=$(ss -tlnH 2>/dev/null | awk '{print $4}' | grep -vE '^(127\.|\[::1\]|::1)' \
+        | sed -E 's/.*:([0-9]+)$/\1/' | sort -un | grep -vxE '22|80|443')
+    if [ -z "$public" ]; then ok "only 22/80/443 listen on public interfaces"; else bad "unexpected public listener port(s): $(tr '\n' ' ' <<<"$public")"; fi
+else
+    warn "ss not found, listening ports not checked"
+fi
+
 # --- 4. unattended-upgrades --------------------------------------------------
 section "4. Automatic security updates"
 if dpkg -s unattended-upgrades 2>/dev/null | grep -q '^Status: install ok installed'; then

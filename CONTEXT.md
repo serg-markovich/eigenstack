@@ -12,15 +12,15 @@ Verified on the VPS (2026-12-09):
   Third healthchecks check `HEALTHCHECKS_RESTORE_URL` (31 d / 2 d grace) lives in `/etc/eigenstack/restic.env`.
 - Alerts: own Telegram bot (details from `health-alert.sh`) + healthchecks.io via HealthChecksBot
   (checks `eigenstack-backup` 1 d / 2 h grace, `eigenstack-host` 10 min / 20 min grace).
-- Host audit (`sudo make host-audit`, 2026-12-09): passes, no ❌ (X11Forwarding off, unattended-upgrades installed,
-  sshd jail on iptables). Open ⚠️: leftover account `deploy` in the docker group (see §Next); upgradable packages / reboot.
+- Host audit (`sudo make host-audit`, 2026-12-09): no ❌, no ⚠️. `deploy` account removed (unused); `apt upgrade` done (incl. docker-ce 29.10).
+  Public listeners: only 22/80/443; `exim4` on loopback :25 only; `apache2`/`bind9`/`fetchmail`/`snmp`/`cifs-utils` installed but unused (provider image).
 - Host facts: openvz, Docker 29.7.2, `iptables` legacy (`f2b-*` chains appear lazily on first ban), fail2ban 1.0.2,
   4 GB RAM / no swap, disk 8%; n8n ~270 MB, others ~30 MB. Host TZ is UTC, Traefik logs in Europe/Berlin
   (harmless fail2ban warning; fix with `timedatectl set-timezone Europe/Berlin` if wanted).
 
 ## How to work (read first)
 Planned work is split into **numbered sessions** below. One session = one conversation, done in order
-(Session 3 → 4 → 5) unless the owner picks another. Within a session:
+(Session 1 → 2 → 3) unless the owner picks another. Within a session:
 1. Read the session block + §Decisions. If a fact on the server contradicts the plan → stop and ask.
 2. Check `git branch --no-merged main` first (unmerged session branches), then branch `<type>/<topic>` from `main`. Small steps; after each: `make verify`, `shellcheck scripts/*.sh`, tests
    (mock `docker`/`restic`/`curl` in the scratchpad), commit (Conventional Commits).
@@ -30,9 +30,23 @@ Planned work is split into **numbered sessions** below. One session = one conver
 5. Done = owner confirmed the deploy (never close a session block before that). Then: delete the session block, update §Now, CHANGELOG `[Unreleased]`, README if user-visible.
 
 ## Next
-- [ ] **Remove leftover `deploy` account (owner, sudo):** `sudo gpasswd -d deploy docker && sudo usermod -L -s /usr/sbin/nologin deploy`,
-  later `sudo userdel -r deploy`; delete any GitHub Actions secret / deploy key for it; then `sudo make host-audit` → no ⚠️ for it.
-- [ ] **Host:** `sudo apt upgrade` once (110 packages were pending), reboot if `/var/run/reboot-required` exists.
+- [ ] **GitHub:** delete any Actions secret / deploy key that belonged to the removed `deploy` account (Settings → Secrets, Deploy keys).
+
+## Session 1 — dependencies (Dependabot; owner deploys each step)
+- Open PRs, one by one, never blind-merge: #4 vaultwarden 1.37.5 (patch, safe) · #3 traefik v3.8.0 (minor) ·
+  #5 actions/checkout v7 · #6 socket-proxy `v0.5.0 → 3.4` (odd tag jump — verify upstream first) ·
+  #7 n8n `1.123 → 3.5` (two majors — own plan: backup + restore-test first, read release notes, step through 2.x).
+- Procedure per image bump: `docs/updating.md` (rule in AGENTS.md §Dependabot PRs). Summary, owner on the VPS:
+  1. Release notes read; CI on the PR green.
+  2. `git fetch && git checkout dependabot/<branch>`; stateful image (n8n, vaultwarden) → `sudo make restore-test` first.
+  3. `sudo make backup` → `make update` → `make status` (all `healthy`) + real request (Traefik: both sites; n8n `/healthz`).
+  4. OK → merge the PR on GitHub, `git checkout main && git pull`. Broken → `git checkout main && make update`; data problem → restore from backup.
+  CI-only bump (#5): CI green → merge, nothing on the VPS.
+- Order: #4 → #5 → #3, then #6 (verify the tag jump upstream first), then #7 as its own plan. Add `dependabot.yml` ignore for n8n majors.
+
+## Session 2 — CI and tests (code)
+- `shellcheck scripts/*.sh` already runs in CI (`ci.yml`); keep it clean locally with `pip install shellcheck-py`.
+- Move the mocks for `backup.sh` / `host-audit.sh` from the scratchpad into `tests/` and run them in CI.
 
 ## Session 3 — first-run wizard `make init` (code; owner answers the prompts once)
 - Interactive `scripts/init.sh`: asks base domain, ACME email, TZ, dashboard user + password; derives hosts
@@ -42,18 +56,7 @@ Planned work is split into **numbered sessions** below. One session = one conver
   cron lines) with `$PWD` / `$(id -un)`, print the `sudo` commands instead of running them.
 - Goal: zero personal values anywhere in the repo; a new user gets a working `.env` without reading every comment.
 
-## Session 4 — dependencies (Dependabot; owner deploys each step)
-- Open PRs, one by one, never blind-merge: #4 vaultwarden 1.37.5 (patch, safe) · #3 traefik v3.8.0 (minor) ·
-  #5 actions/checkout v7 · #6 socket-proxy `v0.5.0 → 3.4` (odd tag jump — verify upstream first) ·
-  #7 n8n `1.123 → 3.5` (two majors — own plan: backup + restore-test first, read release notes, step through 2.x).
-- Per bump: `make verify`, backup, `make update`, health check. Add `dependabot.yml` ignore for n8n majors.
-
-## Session 5 — CI and tests (code)
-- `shellcheck scripts/*.sh` in CI (clean locally: `pip install shellcheck-py`).
-- Move the mocks for `backup.sh` / `host-audit.sh` from the scratchpad into `tests/` and run them in CI.
-
 ## Later
-- Add a `LICENSE` file (README says MIT, file is missing) — needs a copyright holder line, owner decides the name.
 - SSO (Authelia, forward-auth) — **trigger: first new service without its own auth, or n8n back in active use.**
   Today it would only add 2FA to the Traefik dashboard, Vaultwarden `/admin` and a 2nd layer before the n8n UI;
   Vaultwarden API/clients and n8n webhooks must bypass it anyway. Light setup: file users + SQLite + TOTP/WebAuthn.
@@ -61,6 +64,7 @@ Planned work is split into **numbered sessions** below. One session = one conver
 - Beszel (hub + agent) for metrics history; agent via socket-proxy `DOCKER_HOST`, never the raw socket.
 
 ## Not now
+- Purging the unused provider packages (`apache2`, `bind9`, `fetchmail`, `snmp`, `cifs-utils`): inactive, not exposed; the audit guards the listeners.
 - New services without a concrete need.
 - Changing the TLS/DNS scheme (see `docs/dns.md`).
 - Prometheus/Grafana/Loki — overkill for this size.

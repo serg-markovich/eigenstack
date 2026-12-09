@@ -51,6 +51,7 @@ sudo ufw enable
 > makes fail2ban ban in `DOCKER-USER` (see [fail2ban.md](fail2ban.md)).
 
 Check: `sudo ufw status verbose`; `docker ps --format '{{.Names}} {{.Ports}}'` → only Traefik shows `0.0.0.0:`.
+`make host-audit` also fails on any public listener other than 22/80/443 (`ss -tlnH`; loopback listeners such as a local MTA are fine).
 
 ## 4. Automatic security updates
 
@@ -59,6 +60,9 @@ sudo apt install -y unattended-upgrades
 sudo dpkg-reconfigure -plow unattended-upgrades      # answer "Yes" → writes 20auto-upgrades
 ```
 
+Run `sudo apt update && sudo apt upgrade` once now: unattended-upgrades only handles new updates, not a backlog.
+A Docker/containerd upgrade restarts the daemon (containers come back by themselves, ~1 min downtime); when asked about a
+modified `sshd_config`, keep the local version.
 Security patches install daily; no automatic reboot by default. Containers use `restart: unless-stopped`,
 so a manual reboot brings the stack back by itself.
 Check: `make host-audit` warns about a pending reboot and upgradable packages. `cat /etc/apt/apt.conf.d/20auto-upgrades` (both values `"1"`); `sudo unattended-upgrade --dry-run -d | tail -3`.
@@ -150,5 +154,6 @@ Remove stale CI users and keys: `getent group docker`, `~/.ssh/authorized_keys` 
 | unattended-upgrades | ✅ |
 | fail2ban `sshd` jail (iptables) | ✅ |
 | `X11Forwarding no` | ✅ |
-| `docker` group | ⚠️ one extra account besides the admin → verify it is intended (section 1) |
+| `docker` group | ✅ admin only (a leftover unused CI account was removed) |
+| Upgrades / public ports | ✅ no pending updates; only 22/80/443 listen publicly (`exim4` on loopback; unused `apache2`/`bind9` installed but off) |
 | Host timezone | UTC (optional, section 9) |

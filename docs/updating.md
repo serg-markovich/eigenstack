@@ -1,0 +1,49 @@
+# Updating the stack
+
+Images are pinned to exact versions in `docker-compose.yml`. Dependabot opens a PR for each newer version (monthly).
+**Merging a PR does not deploy anything.** The VPS only changes when you run `git pull` and `make update`.
+
+## 1. Which kind of PR?
+
+| PR | What to do |
+|---|---|
+| GitHub Actions bump | CI green → merge. Nothing happens on the VPS. |
+| Image patch/minor (Traefik, socket-proxy) | Release notes → CI green → test the branch on the VPS (section 2) → merge. |
+| Stateful image (Vaultwarden, n8n) | Same, plus `sudo make restore-test` on the branch **before** updating (section 2, step 2). |
+| Major version (e.g. n8n 1.x → 3.x) | Own plan: backup, release notes, step through each major, one service at a time. |
+
+Never test several bumps at once, so a failure points to one change.
+
+## 2. Test a PR branch on the VPS
+
+```bash
+cd ~/eigenstack
+git fetch && git checkout dependabot/<branch>                   # compose now shows the new tag
+
+sudo make restore-test        # stateful images only: runs the NEW image on a copy of real data, live stack untouched
+sudo make backup              # stops services briefly, then restic → B2
+make update                   # pull, recreate changed services, prune unused images
+```
+
+Verify — `healthy` alone is not enough:
+
+```bash
+make status                   # every service healthy
+make logs                     # a minute or two, look for errors / migrations
+curl -sI https://<your-traefik-host>/ | head -3     # real request through Traefik (repeat for each site)
+```
+
+- **OK:** merge the PR on GitHub, then `git checkout main && git pull` on the VPS (do not stay on the PR branch).
+- **Broken:** `git checkout main && make update` returns the old tag.
+
+## 3. Rollback and its limit
+
+Rolling back the image tag does **not** roll back data. If the new version migrated a database, the old image may
+refuse to start. The way back is the backup: `sudo make restore` (see README "Backup"). That is why the backup
+comes before every stateful update, and why majors get their own plan.
+
+## 4. Host packages
+
+Security updates install daily (unattended-upgrades, [host-setup.md §4](host-setup.md#4-automatic-security-updates)).
+A Docker/containerd package upgrade restarts the daemon — containers come back by themselves (~1 min).
+When asked about a modified `sshd_config`, keep the local version. `sudo make host-audit` reports pending updates and reboots.
