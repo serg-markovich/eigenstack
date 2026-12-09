@@ -12,8 +12,8 @@ Verified on the VPS (2026-12-09):
   Third healthchecks check `HEALTHCHECKS_RESTORE_URL` (31 d / 2 d grace) lives in `/etc/eigenstack/restic.env`.
 - Alerts: own Telegram bot (details from `health-alert.sh`) + healthchecks.io via HealthChecksBot
   (checks `eigenstack-backup` 1 d / 2 h grace, `eigenstack-host` 10 min / 20 min grace).
-- Host audit (`sudo make host-audit`, 2026-12-09): passes, no ❌ (X11Forwarding off, unattended-upgrades installed,
-  sshd jail on iptables). Open ⚠️: leftover account `deploy` in the docker group (see §Next); upgradable packages / reboot.
+- Host audit (`sudo make host-audit`, 2026-12-09): no ❌. `deploy` account removed (userdel, was never used). Open ⚠️: 110 upgradable packages.
+  Public listeners: only 22/80/443; `exim4` runs on loopback :25 only; `apache2`/`bind9`/`fetchmail`/`snmp`/`cifs-utils` installed but unused (provider image).
 - Host facts: openvz, Docker 29.7.2, `iptables` legacy (`f2b-*` chains appear lazily on first ban), fail2ban 1.0.2,
   4 GB RAM / no swap, disk 8%; n8n ~270 MB, others ~30 MB. Host TZ is UTC, Traefik logs in Europe/Berlin
   (harmless fail2ban warning; fix with `timedatectl set-timezone Europe/Berlin` if wanted).
@@ -30,9 +30,12 @@ Planned work is split into **numbered sessions** below. One session = one conver
 5. Done = owner confirmed the deploy (never close a session block before that). Then: delete the session block, update §Now, CHANGELOG `[Unreleased]`, README if user-visible.
 
 ## Next
-- [ ] **Remove leftover `deploy` account (owner, sudo):** `sudo gpasswd -d deploy docker && sudo usermod -L -s /usr/sbin/nologin deploy`,
-  later `sudo userdel -r deploy`; delete any GitHub Actions secret / deploy key for it; then `sudo make host-audit` → no ⚠️ for it.
-- [ ] **Host:** `sudo apt upgrade` once (110 packages were pending), reboot if `/var/run/reboot-required` exists.
+- [ ] **GitHub:** delete any Actions secret / deploy key that belonged to the removed `deploy` account (Settings → Secrets, Deploy keys).
+- [ ] **Host upgrade (owner, sudo):** `sudo apt update` first (the first `apt upgrade` failed with 404 — stale lists), then back up
+  (`sudo make backup`) and `sudo apt upgrade`: it includes docker-ce/containerd (restarts the daemon → containers restart, ~1 min downtime)
+  and openssh-server. Afterwards `make status`, check `/var/run/reboot-required`, `sudo make host-audit`.
+- [ ] **Host cleanup (owner, sudo, optional):** `sudo apt purge apache2 apache2-bin apache2-data apache2-utils apache2-doc bind9 fetchmail snmp cifs-utils`
+  and `sudo apt autoremove`; keep or purge `exim4*` (only loopback :25; stack mail goes elsewhere) — fewer packages, fewer patches.
 
 ## Session 3 — first-run wizard `make init` (code; owner answers the prompts once)
 - Interactive `scripts/init.sh`: asks base domain, ACME email, TZ, dashboard user + password; derives hosts
