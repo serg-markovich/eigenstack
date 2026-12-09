@@ -1,7 +1,7 @@
 # eigenstack
 
 ## Status
-MAINTENANCE — personal infra stack, deployed and stable on a VPS; only hardening tasks remain.
+MAINTENANCE — personal infra stack on a VPS. Hardening (bans, backups, health alerts, log rotation) done; external uptime monitoring still to set up.
 
 ## Overview
 Self-hosted personal cloud via Docker Compose; single `.env` configures everything.
@@ -22,11 +22,12 @@ make up                # requires ports 80/443 public + DNS pointing at server
 
 ### Working
 - Auto-TLS via Let's Encrypt production CA; permanent HTTP→HTTPS redirect.
-- Dashboard behind basic auth; 401s logged (`addInternals`) and banned by fail2ban (5 fails / 10 min → 1 h ban).
+- Dashboard behind basic auth; 401s logged (`addInternals`); fail2ban bans dashboard and Vaultwarden brute-force in `DOCKER-USER` (5 fails / 10 min → 1 h ban).
 - Backups: `sudo make backup` — full volumes (vaultwarden, n8n), 7-day local retention, offsite via restic → B2, one root cron (03:00).
 - Access-log rotation via host logrotate template (`scripts/logrotate-traefik.conf`).
 
-### Broken / Incomplete
+### Known gaps
+- No external uptime check (planned: healthchecks.io + UptimeRobot); no metrics history (candidate: Beszel).
 
 ## Backup
 
