@@ -50,6 +50,7 @@ env_var="$(echo "$name" | tr '[:lower:]-' '[:upper:]_')_HOST"
     echo "      - TZ=\${TZ}"
     echo "    labels:"
     echo "      - \"traefik.enable=true\""
+    # shellcheck disable=SC2016  # literal ${VAR} is intended: Compose expands it
     printf '      - "traefik.http.routers.%s.rule=Host(`${%s}`)"\n' "$name" "$env_var"
     echo "      - \"traefik.http.routers.$name.tls=true\""
     echo "      - \"traefik.http.routers.$name.tls.certresolver=le\""

@@ -36,25 +36,10 @@ update:
 	docker compose pull
 	docker compose up -d
 
-## Backup Vaultwarden + n8n data (full volumes)
-## Keeps the last 7 days of backups.
+## Backup Vaultwarden + n8n volumes, then push offsite (see scripts/backup.sh)
+## Run with sudo — needs /etc/eigenstack/restic.env. Services are stopped briefly.
 backup:
-	@mkdir -p backups
-	@echo "💾 Backing up Vaultwarden (full /data)..."
-	@docker compose stop vaultwarden
-	@echo "💾 Backing up n8n..."
-	@docker compose stop n8n
-	@timestamp=$$(date +%Y%m%d-%H%M%S); \
-	docker run --rm -v eigenstack_vaultwarden-data:/data:ro -v $(CURDIR)/backups:/backups alpine \
-		tar czf /backups/vaultwarden-$$timestamp.tar.gz -C /data .; \
-	docker run --rm -v eigenstack_n8n-data:/data:ro -v $(CURDIR)/backups:/backups alpine \
-		tar czf /backups/n8n-$$timestamp.tar.gz -C /data .
-	@docker compose up -d vaultwarden n8n
-	@echo "🗑️  Removing backups older than 7 days..."
-	@find backups -name 'vaultwarden-*.tar.gz' -type f -mtime +7 -delete
-	@find backups -name 'vaultwarden-*.sqlite3' -type f -mtime +7 -delete
-	@find backups -name 'n8n-*.tar.gz' -type f -mtime +7 -delete
-	@echo "✅ Backup saved to backups/"
+	bash scripts/backup.sh
 
 ## Push backups/ + .env offsite via restic (Backblaze B2)
 ## Requires /etc/eigenstack/restic.env — see README "Offsite backup"

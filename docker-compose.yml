@@ -7,6 +7,8 @@
 #   make status   → show running containers
 # =============================================================================
 
+name: eigenstack
+
 networks:
   eigen-web:
     name: eigen-web

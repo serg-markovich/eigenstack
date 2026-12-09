@@ -23,7 +23,7 @@ make up                # requires ports 80/443 public + DNS pointing at server
 ### Working
 - Auto-TLS via Let's Encrypt production CA; permanent HTTP→HTTPS redirect.
 - Dashboard behind basic auth; 401s logged (`addInternals`) and banned by fail2ban (5 fails / 10 min → 1 h ban).
-- Backups: `make backup` — full volumes (vaultwarden, n8n), 7-day retention, cron-ready (03:00); offsite via restic → B2.
+- Backups: `sudo make backup` — full volumes (vaultwarden, n8n), 7-day local retention, offsite via restic → B2, one root cron (03:00).
 - Access-log rotation via host logrotate template (`scripts/logrotate-traefik.conf`).
 
 ### Broken / Incomplete
@@ -31,8 +31,11 @@ make up                # requires ports 80/443 public + DNS pointing at server
 
 ## Backup
 
-Local: `make backup` → `backups/*.tar.gz` (full volumes; services stopped briefly); 7-day retention.
-Cron (user): `0 3 * * * cd ~/eigenstack && make backup >> ~/eigenstack/backups/backup.log 2>&1`
+`scripts/backup.sh` (run as root, `sudo make backup`): stops vaultwarden + n8n, writes plain `backups/<service>-<ts>.tar` per volume (no gzip, so restic can deduplicate), verifies each archive, **always** starts the services again (EXIT trap), prunes local archives >7 days, then pushes offsite via restic and pings healthchecks.io once the whole chain succeeded (`/fail` otherwise).
+
+Cron (root, replaces the old two-job setup): `0 3 * * * /bin/bash /home/serg/eigenstack/scripts/backup.sh >> /home/serg/eigenstack/backups/backup.log 2>&1`
+
+Restore a volume archive: `tar xf backups/<file>.tar -C <target-dir>` (older archives are `.tar.gz` → `tar xzf`).
 
 ### Offsite (restic → Backblaze B2)
 
@@ -50,7 +53,7 @@ sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic init'
 sudo make offsite && sudo make restore   # first run + restore drill
 ```
 
-Cron (root): `30 3 * * * /bin/bash /home/serg/eigenstack/scripts/restic-offsite.sh >> /home/serg/eigenstack/backups/offsite.log 2>&1`
+Offsite upload is part of `backup.sh`; `make offsite` runs it standalone (it pings healthchecks itself in that case).
 
 Retention: 7 daily / 5 weekly / 6 monthly. Monthly: `sudo make restore`, verify `restore-test/`, plus integrity check: `sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic check'`.
 

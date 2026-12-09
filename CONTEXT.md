@@ -70,7 +70,7 @@ Rules:
   live test from a phone on dashboard **and** vault → must time out; `sudo iptables -S DOCKER-USER` shows `f2b-*`;
   `sudo fail2ban-client set <jail> unbanip <ip>`.
 
-- [ ] **4. Backup: one safe script, one cron.**
+- [x] **4. Backup: one safe script, one cron.**
   Add top-level `name: eigenstack` to compose (volume names `eigenstack_*` stop depending on the folder name).
   New `scripts/backup.sh` (`set -euo pipefail`), run as root:
   stop vaultwarden + n8n → `trap` on EXIT **always** starts them again → plain `tar` (no gzip — restic dedups)
