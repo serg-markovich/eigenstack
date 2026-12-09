@@ -1,7 +1,6 @@
 .env
-certs/
 traefik/certs/
 backups/
 logs/
 restore-test/
-
+.vscode/

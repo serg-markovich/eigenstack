@@ -1,7 +1,7 @@
 # eigenstack Makefile
 # Usage: make <target>
 
-.PHONY: verify up down restart logs status backup offsite restore add-service remove-service setup-local update
+.PHONY: verify up down restart logs status backup offsite restore add-service remove-service update
 
 ## Validate the stack config (the agent/CI check; does not touch running services)
 verify:
@@ -35,19 +35,6 @@ status:
 update:
 	docker compose pull
 	docker compose up -d
-
-## Local dev setup (run once)
-## Requires: mkcert (sudo apt install mkcert)
-setup-local:
-	@echo "📦 Installing mkcert CA..."
-	mkcert -install
-	@echo "🔐 Generating local certificates..."
-	mkdir -p certs traefik/dynamic
-	mkcert -cert-file certs/local.crt -key-file certs/local.key \
-		eigenstack.local *.eigenstack.local
-	@echo "🌐 Adding /etc/hosts entries..."
-	grep -q "eigenstack.local" /etc/hosts || echo "127.0.0.1 eigenstack.local traefik.eigenstack.local vault.eigenstack.local whoami.eigenstack.local" | sudo tee -a /etc/hosts
-	@echo "✅ Local setup complete. Run: make up"
 
 ## Backup Vaultwarden + n8n data (full volumes)
 ## Keeps the last 7 days of backups.

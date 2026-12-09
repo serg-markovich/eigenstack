@@ -36,8 +36,6 @@ services:
     environment:
       CONTAINERS: 1
       NETWORKS: 1
-      SERVICES: 1
-      TASKS: 1
       # Everything else denied by default
       POST: 0
     security_opt:
@@ -45,7 +43,7 @@ services:
 
   # ---------------------------------------------------------------------------
   # Traefik v3
-  # Reverse proxy + automatic TLS (mkcert locally, Let's Encrypt on prod)
+  # Reverse proxy + automatic TLS (Let's Encrypt)
   # ---------------------------------------------------------------------------
   traefik: 
     image: traefik:v3.6.1
@@ -67,7 +65,6 @@ services:
     environment:
       - TZ=${TZ}
       - TRAEFIK_CERTIFICATESRESOLVERS_LE_ACME_EMAIL=${ACME_EMAIL}
-      - DOCKER_API_VERSION=1.54
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.dashboard.rule=Host(`${TRAEFIK_DASHBOARD_HOST}`)"
@@ -79,26 +76,6 @@ services:
       - "traefik.http.routers.dashboard.entrypoints=websecure"
     security_opt:
       - no-new-privileges:true
-
-  # ---------------------------------------------------------------------------
-  # Whoami — test service
-  # Verify Traefik routing works before adding real apps
-  # Remove after validation
-  # ---------------------------------------------------------------------------
-  # whoami service disabled for production mode
-  # whoami:
-  #   image: traefik/whoami:latest
-  #   container_name: eigenstack-whoami
-  #   restart: unless-stopped
-  #   networks:
-  #     - eigen-web
-  #   labels:
-  #     - "traefik.enable=true"
-  #     - "traefik.http.routers.whoami.rule=Host(`whoami.${BASE_DOMAIN}`)"
-  #     - "traefik.http.routers.whoami.tls=true"
-  #     - "traefik.http.routers.whoami.entrypoints=websecure"
-  #   security_opt:
-  #     - no-new-privileges:true
 
   # ---------------------------------------------------------------------------
   # Vaultwarden

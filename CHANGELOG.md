@@ -3,6 +3,7 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+- Simplified: removed local-dev setup (`make setup-local`, mkcert), `opencode.json`, tracked `.vscode/`, commented `whoami` block, Swarm-only socket-proxy flags and `DOCKER_API_VERSION`; `.env.example` is now a single production template.
 - Added `docs/`: fail2ban setup guide and DNS/TLS guide (wildcard records, Cloudflare proxy caveat).
 - Added backup dead-man switch: restic script pings healthchecks.io (`HEALTHCHECKS_URL`).
 - Added `scripts/health-alert.sh`: disk/memory/container/TLS checks with Telegram alerts.

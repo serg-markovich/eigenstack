@@ -18,7 +18,6 @@ Production uses a wildcard record: `*.eigenstack.<your-domain>` → server IP (A
 
 - Certificates are issued **automatically per host** on first request: resolver `le` (HTTP-01, ports 80/443 must be public), configured in `traefik/traefik.yml` + `certresolver=le` labels.
 - New host = Traefik labels + `<NAME>_HOST` in `.env`. No manual DNS/TLS steps (with wildcard record).
-- Local dev: mkcert wildcard via `make setup-local` (`*.eigenstack.local`).
 
 ## Verify
 

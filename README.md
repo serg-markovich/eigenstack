@@ -11,18 +11,10 @@ Self-hosted personal cloud via Docker Compose; single `.env` configures everythi
 - n8n — workflow automation (own user management; webhook host is public by design).
 - Host-level fail2ban + logrotate — dashboard brute-force protection, log retention.
 
-## Quick Start (local)
+## Quick Start
 ```bash
-sudo apt install mkcert
 git clone https://github.com/serg-markovich/eigenstack.git && cd eigenstack
-cp .env.example .env   # set BASE_DOMAIN, hosts, tokens
-make setup-local       # mkcert CA + certs + /etc/hosts
-make up                # verify: curl -k https://vault.eigenstack.local
-```
-
-## Quick Start (production)
-```bash
-cp .env.example .env   # prod hosts, ACME_EMAIL, tokens, htpasswd ($$-escaped), N8N_HOST + N8N_ENCRYPTION_KEY
+cp .env.example .env   # hosts, ACME_EMAIL, tokens, htpasswd ($$-escaped), N8N_HOST + N8N_ENCRYPTION_KEY
 make up                # requires ports 80/443 public + DNS pointing at server
 ```
 
