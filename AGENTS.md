@@ -34,9 +34,10 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 ## Context
 Read `CONTEXT.md` before planning, multi-file changes, or any task touching
 status, roadmap, or past decisions. Skip it for small single-file fixes covered above.
-- §Now / §Next — current state and next steps
+- §How to work — session protocol; §Now / §Next — current state and quick items
+- §Session N — planned work, one session per conversation, in order
 - §Decisions — do not reverse without asking
-After work that changes state, update §Now / §Next.
+After work that changes state, update §Now / §Next and remove the finished session block.
 
 ## Workspace baseline
 - Docs and commits in English. Conventional Commits (`feat:`, `fix:`, `docs:`, `ci:`, `chore:`).
