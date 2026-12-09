@@ -1,12 +1,25 @@
 # eigenstack Makefile
 # Usage: make <target>
 
-.PHONY: verify up down restart logs status smoke backup offsite restore restore-test host-audit add-service remove-service update
+.PHONY: verify lint test up down restart logs status smoke backup offsite restore restore-test host-audit add-service remove-service update
 
 ## Validate the stack config (the agent/CI check; does not touch running services)
 verify:
 	docker compose config --quiet
 	@echo "✅ compose config OK"
+
+## Shellcheck all scripts with the pinned version (same image locally and in CI; bump tag + digest together)
+SHELLCHECK_IMAGE := koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
+lint:
+	docker run --rm --network none -v "$(CURDIR):/mnt:ro" -w /mnt $(SHELLCHECK_IMAGE) scripts/*.sh tests/*.sh
+	@echo "✅ shellcheck OK"
+
+## Script tests with mocked docker/restic/curl (tests/). Runs in a throw-away container:
+## no network, no Docker socket, repo read-only — never touches the stack or the host
+TEST_IMAGE := python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+test:
+	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+		-e EIGEN_TEST_SANDBOX=1 -v "$(CURDIR):/src:ro" $(TEST_IMAGE) bash /src/tests/run.sh
 
 ## Start all services
 up:

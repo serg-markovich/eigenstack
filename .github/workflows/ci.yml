@@ -14,9 +14,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Validate compose config (placeholder env)
         run: docker compose --env-file .env.example config --quiet
 
-      - name: Shellcheck scripts
-        run: shellcheck scripts/*.sh
+      - name: Shellcheck scripts (pinned version, see Makefile)
+        run: make lint
+
+      - name: Script tests (mocked docker/restic/curl, isolated container)
+        run: make test
