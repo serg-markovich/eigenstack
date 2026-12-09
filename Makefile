@@ -1,7 +1,7 @@
 # eigenstack Makefile
 # Usage: make <target>
 
-.PHONY: verify up down restart logs status backup offsite restore restore-test add-service remove-service update
+.PHONY: verify up down restart logs status backup offsite restore restore-test host-audit add-service remove-service update
 
 ## Validate the stack config (the agent/CI check; does not touch running services)
 verify:
@@ -56,6 +56,10 @@ restore:
 ## Run with sudo — does not stop or touch the live services
 restore-test:
 	bash scripts/backup.sh test
+
+## Audit the host against docs/host-setup.md (read-only; run with sudo)
+host-audit:
+	bash scripts/host-audit.sh
 
 ## Add a new service interactively (compose block + Traefik labels)
 add-service:
