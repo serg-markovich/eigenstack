@@ -6,7 +6,10 @@ MAINTENANCE — hardening finished and deployed (release `v1.2.0`). Stack: Traef
 Verified on the VPS (2026-12-09):
 - All 4 services `healthy`; HSTS/nosniff headers live; Vaultwarden live sync fixed; `/admin` behind argon2 token.
 - fail2ban: `traefik-dashboard` + `traefik-vaultwarden` ban in `DOCKER-USER` — live-tested from a phone (site unreachable).
-- Root cron: `backup.sh` 03:00 (local tar → restic B2 → healthchecks), `health-alert.sh` every 10 min. No user cron jobs.
+- Root cron: `backup.sh` 03:00 (volumes auto-discovered → local tar → restic B2 → healthchecks), `backup.sh test` monthly (1st, 04:00),
+  `health-alert.sh` every 10 min. No user cron jobs.
+- Backups (2026-12-09): `sudo make restore-test` passed on the VPS (n8n + vaultwarden restored, SQLite ok, both healthy; ~70 s).
+  Third healthchecks check `HEALTHCHECKS_RESTORE_URL` (31 d / 2 d grace) lives in `/etc/eigenstack/restic.env`.
 - Alerts: own Telegram bot (details from `health-alert.sh`) + healthchecks.io via HealthChecksBot
   (checks `eigenstack-backup` 1 d / 2 h grace, `eigenstack-host` 10 min / 20 min grace).
 - Host audit (`sudo make host-audit`, 2026-12-09): passes, no ❌ (X11Forwarding off, unattended-upgrades installed,
@@ -17,7 +20,7 @@ Verified on the VPS (2026-12-09):
 
 ## How to work (read first)
 Planned work is split into **numbered sessions** below. One session = one conversation, done in order
-(Session 1 → 2 → 3) unless the owner picks another. Within a session:
+(Session 3) unless the owner picks another. Within a session:
 1. Read the session block + §Decisions. If a fact on the server contradicts the plan → stop and ask.
 2. Branch `<type>/<topic>` from `main`. Small steps; after each: `make verify`, `shellcheck scripts/*.sh`, tests
    (mock `docker`/`restic`/`curl` in the scratchpad), commit (Conventional Commits).
@@ -31,16 +34,6 @@ Planned work is split into **numbered sessions** below. One session = one conver
 - [ ] **Dependabot PRs** — one by one, never blind-merge: #4 vaultwarden 1.37.5 (patch, safe) · #3 traefik v3.8.0 (minor) ·
   #5 actions/checkout v7 · #6 socket-proxy `v0.5.0 → 3.4` (odd tag jump — verify upstream first) ·
   #7 n8n `1.123 → 3.5` (two majors — own plan + backup; consider a Dependabot ignore for n8n majors).
-
-## Session 1 — backup reliability (code; owner runs one `sudo` test)
-- `backup.sh` auto-discovers named volumes + owning services from `docker compose config --format json`;
-  opt-out label `eigenstack.backup=false`. `add-service`/`remove-service` stop caring about backups.
-- Merge `restic-offsite.sh` + `restic-restore.sh` into `backup.sh` subcommands (`run | offsite | restore | test`):
-  one env loader, one healthchecks ping helper. Keep `make backup/offsite/restore` names.
-- `make restore-test`: latest snapshot → temp volumes → isolated copies (no Traefik labels, not on `eigen-web`, no ports;
-  n8n gets `N8N_ENCRYPTION_KEY` from the restored `.env`) → wait for health (+ SQLite `integrity_check`) → tear down →
-  ping a 3rd healthchecks check; monthly root cron. Replaces the manual restore drill.
-- Tests: mocked docker/restic locally (as for backup.sh), shellcheck, `make verify`; owner: `sudo make restore-test` once.
 
 ## Session 3 — first-run wizard `make init` (code; owner answers the prompts once)
 - Interactive `scripts/init.sh`: asks base domain, ACME email, TZ, dashboard user + password; derives hosts
