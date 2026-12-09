@@ -47,7 +47,7 @@ Planned work is split into **numbered sessions** below. One session = one conver
 - Per bump: `make verify`, backup, `make update`, health check. Add `dependabot.yml` ignore for n8n majors.
 
 ## Session 5 — CI and tests (code)
-- `shellcheck scripts/*.sh` in CI (clean locally: `pip install shellcheck-py`).
+- `shellcheck scripts/*.sh` already runs in CI (`ci.yml`); keep it clean locally with `pip install shellcheck-py`.
 - Move the mocks for `backup.sh` / `host-audit.sh` from the scratchpad into `tests/` and run them in CI.
 
 ## Later
