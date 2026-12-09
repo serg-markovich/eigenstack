@@ -35,9 +35,9 @@ Planned work is split into **numbered sessions** below. One session = one conver
 - (nothing open outside the planned sessions)
 
 ## Session 1 — dependencies (Dependabot; owner deploys each step)
-Status 2026-12-09: #3 traefik v3.8.0, #4 vaultwarden 1.37.5, #5 checkout v7 are **merged but not deployed**
-(VPS on `main`, running traefik v3.6.1 / vaultwarden 1.37.2). Procedure: `docs/updating.md`.
-1. Deploy vaultwarden 1.37.5 alone (restore-test on `main` already passed), then traefik v3.8.0 alone — commands in the Owner deploy block of the session reply.
+Status 2026-12-09: #3 traefik v3.8.0, #4 vaultwarden 1.37.5, #5 checkout v7 are merged.
+Procedure: `docs/updating.md`, verify with `make smoke`.
+1. ✅ Deployed 2026-12-09 15:45 UTC: vaultwarden 1.37.5, traefik v3.8.0 — `make smoke` all ✅ (0 restarts, no 5xx, fail2ban regex still matches). Owner: log in to Vaultwarden once.
 2. #6 socket-proxy: upstream deprecated versioned tags after `v0.5.0`; `3.4` = weekly rebuild on haproxy 3.4 (same env API).
    Branch `chore/deps-socket-proxy` pins `3.4@sha256:…` (ACLs re-tested locally: same allow/deny) and adds the Dependabot
    ignore for n8n majors. Owner: push + PR, close #6, test the branch on the VPS, merge.
