@@ -9,6 +9,13 @@
 
 name: eigenstack
 
+# Shared log rotation: without limits json-file logs grow forever.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 networks:
   eigen-web:
     name: eigen-web
@@ -28,7 +35,7 @@ services:
   # Only exposes read-only container/network APIs
   # ---------------------------------------------------------------------------
   socket-proxy:
-    image: tecnativa/docker-socket-proxy:latest
+    image: tecnativa/docker-socket-proxy:v0.5.0
     container_name: eigenstack-socket-proxy
     restart: unless-stopped
     networks:
@@ -40,6 +47,13 @@ services:
       NETWORKS: 1
       # Everything else denied by default
       POST: 0
+    logging: *default-logging
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "2375"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     security_opt:
       - no-new-privileges:true
 
@@ -47,7 +61,7 @@ services:
   # Traefik v3
   # Reverse proxy + automatic TLS (Let's Encrypt)
   # ---------------------------------------------------------------------------
-  traefik: 
+  traefik:
     image: traefik:v3.6.1
     container_name: eigenstack-traefik
     restart: unless-stopped
@@ -76,6 +90,13 @@ services:
       - "traefik.http.routers.dashboard.middlewares=dashboard-auth"
       - "traefik.http.middlewares.dashboard-auth.basicauth.users=${TRAEFIK_DASHBOARD_AUTH}"
       - "traefik.http.routers.dashboard.entrypoints=websecure"
+    logging: *default-logging
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     security_opt:
       - no-new-privileges:true
 
@@ -85,7 +106,7 @@ services:
   # Lightweight (~10MB), DSGVO-friendly
   # ---------------------------------------------------------------------------
   vaultwarden:
-    image: vaultwarden/server:latest
+    image: vaultwarden/server:1.37.2
     container_name: eigenstack-vaultwarden
     restart: unless-stopped
     networks:
@@ -106,6 +127,8 @@ services:
       - "traefik.http.routers.vaultwarden.entrypoints=websecure"
       - "traefik.http.routers.vaultwarden.service=vaultwarden"
       - "traefik.http.services.vaultwarden.loadbalancer.server.port=80"
+    logging: *default-logging
+    mem_limit: 256m
     security_opt:
       - no-new-privileges:true
 
@@ -130,6 +153,7 @@ services:
       - WEBHOOK_URL=https://${N8N_HOST}/
       - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY}
       - N8N_SECURE_COOKIE=true
+      - N8N_PROXY_HOPS=1          # behind Traefik: trust X-Forwarded-For for client IPs
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.n8n.rule=Host(`${N8N_HOST}`)"
@@ -138,5 +162,13 @@ services:
       - "traefik.http.routers.n8n.entrypoints=websecure"
       - "traefik.http.routers.n8n.service=n8n"
       - "traefik.http.services.n8n.loadbalancer.server.port=5678"
+    logging: *default-logging
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:5678/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     security_opt:
       - no-new-privileges:true

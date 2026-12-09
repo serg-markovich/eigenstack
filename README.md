@@ -74,7 +74,7 @@ Flow: run **locally** → review diff → commit + push → on server `git pull`
 
 ## Security Notes
 - Docker socket only via socket-proxy on internal `eigen-docker-proxy` network.
-- All containers: `no-new-privileges:true`; TLS ≥ 1.2, `sniStrict`.
+- All containers: `no-new-privileges:true`, rotated logs, memory limits; TLS ≥ 1.2, `sniStrict`, HSTS + nosniff headers (`traefik/dynamic/headers.yml`).
 - Vaultwarden `SIGNUPS_ALLOWED=false`; `/admin` protected by an argon2-hashed `ADMIN_TOKEN` (single-quoted in `.env`, see `.env.example`).
 
 ## More Docs

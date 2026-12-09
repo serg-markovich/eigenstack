@@ -95,7 +95,7 @@ Rules:
   `*/10 * * * * /bin/bash /home/serg/eigenstack/scripts/health-alert.sh >> /home/serg/eigenstack/logs/alert.log 2>&1`;
   add `HEALTHCHECKS_URL` to `/etc/eigenstack/alert.env`; run once with `sudo`, confirm a Telegram test (e.g. stop n8n briefly).
 
-- [ ] **6. Compose hygiene.**
+- [x] **6. Compose hygiene.**
   `x-logging` anchor (json-file, `max-size: 10m`, `max-file: "3"`) on all services.
   `mem_limit` — measure first (`docker stats --no-stream` over SSH), then set with headroom
   (rough: n8n 1g, vaultwarden 256m, traefik 256m, socket-proxy 64m).

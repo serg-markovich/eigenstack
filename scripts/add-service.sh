@@ -40,6 +40,7 @@ env_var="$(echo "$name" | tr '[:lower:]-' '[:upper:]_')_HOST"
     echo "    image: $image"
     echo "    container_name: eigenstack-$name"
     echo "    restart: unless-stopped"
+    echo "    logging: *default-logging"
     echo "    networks:"
     echo "      - eigen-web"
     if [ -n "$vol" ]; then

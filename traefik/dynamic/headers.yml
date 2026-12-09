@@ -1,0 +1,13 @@
+# traefik/dynamic/headers.yml
+# Security headers applied to every router on the websecure entrypoint
+# (attached in traefik.yml). Hot-reloaded.
+# Deliberately NOT set: frameDeny (Vaultwarden sends its own X-Frame-Options),
+# stsIncludeSubdomains/stsPreload (wildcard DNS: other subdomains may not be HTTPS-only).
+
+http:
+  middlewares:
+    security-headers:
+      headers:
+        stsSeconds: 31536000
+        contentTypeNosniff: true
+        referrerPolicy: "strict-origin-when-cross-origin"
