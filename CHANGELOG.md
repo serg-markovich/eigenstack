@@ -3,6 +3,9 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+- `backup.sh` discovers named volumes + owning services from `docker compose config` (opt-out label `eigenstack.backup=false`); archives are named `<volume>-<ts>.tar`. `add-service`/`remove-service` no longer touch backups.
+- `restic-offsite.sh` and `restic-restore.sh` merged into `backup.sh` subcommands (`run | offsite | restore | test`); `make backup/offsite/restore` unchanged.
+- New `make restore-test` (`backup.sh test`): latest snapshot → isolated throw-away containers → health + SQLite `integrity_check` → teardown → ping `HEALTHCHECKS_RESTORE_URL`; monthly root cron in `docs/host-setup.md` §7.
 - No personal paths/users in the repo: host templates use `/path/to/eigenstack` + `YOUR_USER`; `docs/host-setup.md` fills them from `$PWD`/`$(id -un)`; cron install is copy-paste and idempotent.
 - `docs/host-setup.md`: host baseline (SSH, UFW + Docker caveat, unattended-upgrades, fail2ban, secrets, root cron, logrotate) with checks and the reference VPS state.
 - `fail2ban/jail.d/sshd.conf`: stock `[sshd]` jail uses iptables instead of the nftables action that fails on some hosts.

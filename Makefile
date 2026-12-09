@@ -1,7 +1,7 @@
 # eigenstack Makefile
 # Usage: make <target>
 
-.PHONY: verify up down restart logs status backup offsite restore add-service remove-service update
+.PHONY: verify up down restart logs status backup offsite restore restore-test add-service remove-service update
 
 ## Validate the stack config (the agent/CI check; does not touch running services)
 verify:
@@ -38,7 +38,7 @@ update:
 	docker compose up -d
 	docker image prune -af
 
-## Backup Vaultwarden + n8n volumes, then push offsite (see scripts/backup.sh)
+## Back up every compose volume, then push offsite (see scripts/backup.sh)
 ## Run with sudo — needs /etc/eigenstack/restic.env. Services are stopped briefly.
 backup:
 	bash scripts/backup.sh
@@ -46,11 +46,16 @@ backup:
 ## Push backups/ + .env offsite via restic (Backblaze B2)
 ## Requires /etc/eigenstack/restic.env — see README "Offsite backup"
 offsite:
-	bash scripts/restic-offsite.sh
+	bash scripts/backup.sh offsite
 
 ## Restore latest offsite snapshot into restore-test/
 restore:
-	bash scripts/restic-restore.sh
+	bash scripts/backup.sh restore
+
+## Restore the latest snapshot into isolated throw-away containers, check them, tear down
+## Run with sudo — does not stop or touch the live services
+restore-test:
+	bash scripts/backup.sh test
 
 ## Add a new service interactively (compose block + Traefik labels)
 add-service:
