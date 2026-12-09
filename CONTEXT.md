@@ -108,7 +108,7 @@ Rules:
   Owner deploy: `git pull`; `make up`; `docker restart eigenstack-traefik` (static config).
   Check: `docker ps` shows `healthy`; `curl -sI https://<vault-host>` has `strict-transport-security`.
 
-- [ ] **7. CI: honest and cheap.**
+- [x] **7. CI: honest and cheap.**
   Remove "Pull latest images", "Start stack", Trivy. Keep `docker compose --env-file .env.example config --quiet`;
   add `shellcheck scripts/*.sh`. Optional: Dependabot for `docker-compose.yml` image tags.
 

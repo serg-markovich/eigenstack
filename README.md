@@ -27,7 +27,6 @@ make up                # requires ports 80/443 public + DNS pointing at server
 - Access-log rotation via host logrotate template (`scripts/logrotate-traefik.conf`).
 
 ### Broken / Incomplete
-- Trivy in CI cannot fail the build (no `--exit-code`); images use `latest` tags (except n8n).
 
 ## Backup
 
