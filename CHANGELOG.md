@@ -3,25 +3,45 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
-- health-alert: print Telegram's error description when a send fails.
-- CI: replaced the no-op stack start and filesystem Trivy scan with `compose config` (placeholder env) + `shellcheck`; added Dependabot for image tags and actions.
-- Compose hygiene: log rotation (10m x 3) via `x-logging`, `mem_limit` per service, healthchecks (traefik, socket-proxy, n8n), `N8N_PROXY_HOPS=1`, images pinned (vaultwarden `1.37.2`, socket-proxy `v0.5.0`), HSTS/nosniff/referrer headers middleware.
-- health-alert: root cron every 10 min; detects Docker down and missing containers (vs `compose config --services`); heartbeat to healthchecks.io on every run; Telegram only on state change + recovery.
-- Backup: new `scripts/backup.sh` (always restarts services, verifies archives, plain tar, offsite + single healthchecks ping); compose `name: eigenstack`.
-- docs/fail2ban.md: lazy chain creation, ban scope, timezone warning, test-ban procedure.
-- fail2ban: bans now applied in `DOCKER-USER` (previously ineffective for Docker ports); new `traefik-vaultwarden` jail.
-- Vaultwarden: removed dead websocket router (port 3012, 502) and `WEBSOCKET_ENABLED`; `ADMIN_TOKEN` documented as argon2 hash.
-- Simplified: removed local-dev setup (`make setup-local`, mkcert), `opencode.json`, tracked `.vscode/`, commented `whoami` block, Swarm-only socket-proxy flags and `DOCKER_API_VERSION`; `.env.example` is now a single production template.
-- Added `docs/`: fail2ban setup guide and DNS/TLS guide (wildcard records, Cloudflare proxy caveat).
-- Added backup dead-man switch: restic script pings healthchecks.io (`HEALTHCHECKS_URL`).
-- Added `scripts/health-alert.sh`: disk/memory/container/TLS checks with Telegram alerts.
-- Added `make add-service`: interactive scaffold for new services with Traefik labels.
-- Added `make remove-service`: removes service block, unused volume declaration, env hint.
-- Added n8n service (pinned `1.123.102`) behind Traefik TLS on `${N8N_HOST}`.
-- Extended `make backup` to full-volume tar of vaultwarden and n8n (was: DB only).
-- Added offsite backup: restic → Backblaze B2, encrypted, incl. `.env`; `make offsite` / `make restore`.
-- Replaced `claude.md` with audit-generated `AGENTS.md` and `CONTEXT.md`.
-- Merged `.env.prod` into a single `.env.example` (prod block commented, placeholder hosts).
+
+## [1.2.0] - 2026-12-09
+Hardening release after a full audit; deployed and verified on the VPS.
+
+### Upgrade notes (host)
+- Cron moves to **root**: one `scripts/backup.sh` job (03:00) replaces `make backup` + `restic-offsite.sh`;
+  `health-alert.sh` runs every 10 min. Remove the old user/root jobs (see README).
+- Copy both fail2ban jails/filters to `/etc/fail2ban/` and restart fail2ban (docs/fail2ban.md).
+- `HEALTHCHECKS_URL` in `/etc/eigenstack/alert.env` = a separate healthchecks.io check (host heartbeat).
+- `VAULTWARDEN_ADMIN_TOKEN` should be an argon2 hash, single-quoted in `.env`.
+
+### Fixed
+- fail2ban banned nothing: the stock nftables action failed and would sit on `INPUT` anyway; jails now ban via
+  `iptables-multiport` in `DOCKER-USER` (Docker-published ports go through `FORWARD`).
+- Vaultwarden live sync (`/notifications/hub` → 502): removed the dead port-3012 router and `WEBSOCKET_ENABLED`.
+- `health-alert.sh` never ran (user cron could not write root-owned `logs/` nor read `alert.env`).
+- `make backup` could leave vaultwarden/n8n stopped on failure and silently ignore a failed archive.
+
+### Added
+- `scripts/backup.sh`: EXIT trap always restarts services, verifies archives, plain tar (restic dedup),
+  offsite upload, one healthchecks ping for the whole chain (`/fail` otherwise).
+- `health-alert.sh` rewrite: Docker daemon + every compose service (missing / not running / unhealthy),
+  `MemAvailable`-based memory, heartbeat to healthchecks.io on every run, Telegram only on state change + "resolved",
+  Telegram error descriptions in the log.
+- fail2ban jail `traefik-vaultwarden` (failed logins on `/identity/connect/token`).
+- Compose: shared log rotation (10m × 3), `mem_limit` per service, healthchecks (traefik `ping`, socket-proxy, n8n),
+  `N8N_PROXY_HOPS=1`, `name: eigenstack`; Traefik security headers (HSTS, nosniff, referrer policy).
+- n8n service (pinned `1.123.102`); offsite backup via restic → Backblaze B2 (incl. `.env`), `make offsite` / `make restore`.
+- `make add-service` / `make remove-service`; Dependabot for image tags and GitHub Actions.
+- `docs/`: fail2ban guide (DOCKER-USER, lazy chains, live test) and DNS/TLS guide; `AGENTS.md` + `CONTEXT.md`.
+
+### Changed
+- Images pinned: vaultwarden `1.37.2`, socket-proxy `v0.5.0` (no more `latest`).
+- CI: `compose config` with placeholder env + `shellcheck` (dropped the no-op stack start and filesystem Trivy scan).
+- `.env.example`: single production template with placeholders.
+
+### Removed
+- Local-dev setup (`make setup-local`, mkcert), `opencode.json`, tracked `.vscode/`, commented `whoami` block,
+  Swarm-only socket-proxy flags, `DOCKER_API_VERSION`.
 
 ## [1.1.0] - 2026-09-02
 - Switched Traefik ACME from Let's Encrypt staging to production CA.

@@ -1,7 +1,7 @@
 # eigenstack
 
 ## Status
-MAINTENANCE — personal infra stack on a VPS. Hardening (bans, backups, health alerts, log rotation) done; external uptime monitoring still to set up.
+MAINTENANCE — personal infra stack on a VPS (`v1.2.0`). Hardened and monitored: fail2ban, verified backups, health alerts + heartbeat, log rotation.
 
 ## Overview
 Self-hosted personal cloud via Docker Compose; single `.env` configures everything.
@@ -27,13 +27,14 @@ make up                # requires ports 80/443 public + DNS pointing at server
 - Access-log rotation via host logrotate template (`scripts/logrotate-traefik.conf`).
 
 ### Known gaps
-- No external uptime check (planned: healthchecks.io + UptimeRobot); no metrics history (candidate: Beszel).
+- No external uptime check — deferred until n8n automations/public webhooks are in active use (internal checks cover containers, host, backups, TLS).
+- No metrics history (candidate: Beszel).
 
 ## Backup
 
 `scripts/backup.sh` (run as root, `sudo make backup`): stops vaultwarden + n8n, writes plain `backups/<service>-<ts>.tar` per volume (no gzip, so restic can deduplicate), verifies each archive, **always** starts the services again (EXIT trap), prunes local archives >7 days, then pushes offsite via restic and pings healthchecks.io once the whole chain succeeded (`/fail` otherwise).
 
-Cron (root, replaces the old two-job setup): `0 3 * * * /bin/bash /home/serg/eigenstack/scripts/backup.sh >> /home/serg/eigenstack/backups/backup.log 2>&1`
+Cron (root): `0 3 * * * /bin/bash /home/serg/eigenstack/scripts/backup.sh >> /home/serg/eigenstack/backups/backup.log 2>&1`
 
 Restore a volume archive: `tar xf backups/<file>.tar -C <target-dir>` (older archives are `.tar.gz` → `tar xzf`).
 
@@ -58,10 +59,11 @@ Offsite upload is part of `backup.sh`; `make offsite` runs it standalone (it pin
 Retention: 7 daily / 5 weekly / 6 monthly. Monthly: `sudo make restore`, verify `restore-test/`, plus integrity check: `sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic check'`.
 
 ## Monitoring (lightweight)
-- **Backup dead-man switch**: restic script pings healthchecks.io (success + `/fail`); missing ping = email. Add `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` to `/etc/eigenstack/restic.env`.
+- **Backup dead-man switch**: `backup.sh` pings healthchecks.io after the whole chain (`/fail` on error); a missing daily ping alerts too. `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` in `/etc/eigenstack/restic.env` (check: period 1 day, grace 2 h).
 - **Health alerts + host heartbeat**: `scripts/health-alert.sh` (root cron every 10 min, log → `logs/alert.log`) checks Docker daemon, every compose service (missing / not running / unhealthy), disk >80%, memory >85% (available), TLS <14 days. Telegram fires only when the set of issues changes (plus a 24 h reminder and a "resolved" message). It pings `HEALTHCHECKS_URL` on **every** run (`/fail` on issues), so a dead host or dead cron also alerts via healthchecks.io.
-  - Setup in `/etc/eigenstack/alert.env` (chmod 600): `TG_BOT_TOKEN`, `TG_CHAT_ID` (bot via @BotFather, chat id via `getUpdates`), `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` (a separate check from the backup one).
+  - Setup in `/etc/eigenstack/alert.env` (chmod 600): `TG_BOT_TOKEN`, `TG_CHAT_ID` (bot via @BotFather, chat id via `getUpdates`), `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` (a separate check: period 10 min, grace 20 min).
   - Cron (root): `*/10 * * * * /bin/bash /home/serg/eigenstack/scripts/health-alert.sh >> /home/serg/eigenstack/logs/alert.log 2>&1`
+- **Two alert channels by design**: your own bot carries the details from `health-alert.sh`; healthchecks.io (its Telegram integration) alerts when a check goes silent — the only path that still works if the whole host is down.
 
 ## Adding & removing services
 
@@ -70,7 +72,7 @@ make add-service     # scaffold: compose block + Traefik labels + no-new-privile
 make remove-service  # removes service block, unused volume declaration, env hint
 ```
 
-Flow: run **locally** → review diff → commit + push → on server `git pull`, set `<NAME>_HOST` in `.env` → `make up` (TLS auto; wildcard DNS already resolves). If the service keeps data: add its volume tar to the `backup` recipe; on removal delete data with `docker volume rm eigenstack_<volume>` — scripts never delete data.
+Flow: run **locally** → review diff → commit + push → on server `git pull`, set `<NAME>_HOST` in `.env` → `make up` (TLS auto; wildcard DNS already resolves). If the service keeps data: add it to `SERVICES`/`VOLUMES` in `scripts/backup.sh`; on removal delete data with `docker volume rm eigenstack_<volume>` — scripts never delete data.
 
 ## Security Notes
 - Docker socket only via socket-proxy on internal `eigen-docker-proxy` network.
