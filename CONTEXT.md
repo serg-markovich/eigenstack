@@ -48,7 +48,7 @@ Rules:
   Owner deploy: `docker rm pensive_moore`; `git pull`; `make up` (Traefik/socket-proxy env changed).
   Check: dashboard + vault + n8n reachable.
 
-- [ ] **2. Vaultwarden: fix websocket, harden admin.**
+- [x] **2. Vaultwarden: fix websocket, harden admin.**
   Remove the `vaultwarden-ws` router/service labels and `WEBSOCKET_ENABLED` (single port since 1.29).
   Document `ADMIN_TOKEN` as an argon2 hash: generate with `docker exec -it eigenstack-vaultwarden /vaultwarden hash`,
   store in `.env` **single-quoted** (`VAULTWARDEN_ADMIN_TOKEN='$argon2id$...'`) so compose does not

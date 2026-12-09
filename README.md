@@ -27,7 +27,6 @@ make up                # requires ports 80/443 public + DNS pointing at server
 - Access-log rotation via host logrotate template (`scripts/logrotate-traefik.conf`).
 
 ### Broken / Incomplete
-- Deprecated websocket config: `WEBSOCKET_ENABLED` + port-3012 router.
 - Trivy in CI cannot fail the build (no `--exit-code`); images use `latest` tags (except n8n).
 
 ## Backup
@@ -71,7 +70,7 @@ Flow: run **locally** → review diff → commit + push → on server `git pull`
 ## Security Notes
 - Docker socket only via socket-proxy on internal `eigen-docker-proxy` network.
 - All containers: `no-new-privileges:true`; TLS ≥ 1.2, `sniStrict`.
-- Vaultwarden `SIGNUPS_ALLOWED=false`; admin token required; signups closed.
+- Vaultwarden `SIGNUPS_ALLOWED=false`; `/admin` protected by an argon2-hashed `ADMIN_TOKEN` (single-quoted in `.env`, see `.env.example`).
 
 ## More Docs
 - `AGENTS.md` — AI assistant rules; `CONTEXT.md` — tech snapshot & debt.
