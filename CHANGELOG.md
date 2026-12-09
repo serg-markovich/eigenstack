@@ -3,6 +3,7 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+- New `make smoke` (`scripts/smoke.sh`): read-only post-update check — running image = compose tag, healthy, 0 restarts, log errors, HTTPS/cert/redirect per host, Traefik 5xx, fail2ban log format. `docs/updating.md` uses it instead of manual `curl`/log reading.
 - socket-proxy pinned to `3.4@sha256:…` (upstream deprecated versioned tags after `v0.5.0`; `3.4` is a weekly rebuild on haproxy 3.4). Same env API; ACLs re-tested (allowed: version/containers/networks/events; denied: images/volumes/info/POST).
 - Dependabot ignores n8n major versions; majors follow their own plan (`docs/updating.md`).
 - `backup.sh` logs a warning when a healthchecks URL is unset (success pings); `host-audit` checks that `restic.env`/`alert.env` set the expected variable names (names only, values never read).

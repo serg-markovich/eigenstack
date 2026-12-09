@@ -29,10 +29,16 @@ make update                   # pull, recreate changed services, prune unused im
 Verify — `healthy` alone is not enough:
 
 ```bash
-make status                   # every service healthy
-make logs                     # a minute or two, look for errors / migrations
-curl -sI https://<your-traefik-host>/ | head -3     # real request through Traefik (repeat for each site)
+make smoke                    # exit 0 = all ✅ (details below)
 ```
+
+`make smoke` (`scripts/smoke.sh`, no sudo, read-only) checks:
+- every service runs the image tag from `docker-compose.yml`, is `healthy`, has 0 restarts;
+- no error/panic/fatal lines in the logs of the last `SINCE` (default `30m`, e.g. `make smoke SINCE=2h`);
+- every Traefik host: HTTPS answers (not 5xx/404), valid certificate ≥ 14 days, HTTP → HTTPS redirect;
+- Traefik access log: no 5xx since Traefik started, JSON key order still matches the fail2ban filters.
+
+Stateful services also need one real action: log in to Vaultwarden (or sync a client), open the n8n UI.
 
 - **OK:** merge the PR on GitHub, then `git checkout main && git pull` on the VPS (do not stay on the PR branch).
 - **Broken:** `git checkout main && make update` returns the old tag.

@@ -1,7 +1,7 @@
 # eigenstack Makefile
 # Usage: make <target>
 
-.PHONY: verify up down restart logs status backup offsite restore restore-test host-audit add-service remove-service update
+.PHONY: verify up down restart logs status smoke backup offsite restore restore-test host-audit add-service remove-service update
 
 ## Validate the stack config (the agent/CI check; does not touch running services)
 verify:
@@ -30,6 +30,11 @@ logs:
 ## Show running containers
 status:
 	docker compose ps
+
+## Post-update smoke test (read-only): image tags = compose, healthy, 0 restarts, no log errors,
+## HTTPS + cert + redirect per host, no Traefik 5xx, fail2ban log format. SINCE=30m for the log window.
+smoke:
+	bash scripts/smoke.sh
 
 ## Pull pinned images, recreate changed services, delete images no container uses
 ## (old versions are never removed by Docker; n8n alone is ~2 GB per version)

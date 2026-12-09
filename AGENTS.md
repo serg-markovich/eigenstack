@@ -14,6 +14,7 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 ## Commands
 - Verify (does not touch running services): `make verify` (`docker compose config --quiet`)
 - Lifecycle: `make up` / `make down` / `make restart` / `make logs` / `make status` / `make update`
+- After an update: `make smoke` (read-only post-update check, exit 1 on any ❌)
 - Backups: `sudo make backup` → `scripts/backup.sh` (local tar + restic B2 + healthchecks) · `make offsite` / `make restore` (needs `/etc/eigenstack/restic.env`)
 - New service scaffold: `make add-service` / `make remove-service`
 - Health check: `bash scripts/health-alert.sh` (alerts via `/etc/eigenstack/alert.env`)
