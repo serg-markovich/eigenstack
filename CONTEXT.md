@@ -83,7 +83,7 @@ Rules:
   add root cron `0 3 * * * /bin/bash /home/serg/eigenstack/scripts/backup.sh >> /home/serg/eigenstack/backups/backup.log 2>&1`;
   run once manually with `sudo`; check vault + n8n are up and healthchecks got the ping.
 
-- [ ] **5. health-alert: make it actually run and catch failures.**
+- [x] **5. health-alert: make it actually run and catch failures.**
   Run from **root** cron (reads `alert.env`, writes `logs/`), every 10 min.
   Script: fail if `docker info` fails; compare expected services (`docker compose -f <root>/docker-compose.yml config --services`)
   with running/healthy containers (missing container = alert); memory via `MemAvailable`;

@@ -59,7 +59,9 @@ Retention: 7 daily / 5 weekly / 6 monthly. Monthly: `sudo make restore`, verify 
 
 ## Monitoring (lightweight)
 - **Backup dead-man switch**: restic script pings healthchecks.io (success + `/fail`); missing ping = email. Add `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` to `/etc/eigenstack/restic.env`.
-- **Resource alerts**: `scripts/health-alert.sh` (cron `0 */4 * * *`, log → `logs/alert.log`) — disk >80%, memory >85%, stopped/unhealthy containers, TLS <14 days → Telegram (`TG_BOT_TOKEN` + `TG_CHAT_ID` in `/etc/eigenstack/alert.env`, chmod 600; bot via @BotFather, chat id via `getUpdates`).
+- **Health alerts + host heartbeat**: `scripts/health-alert.sh` (root cron every 10 min, log → `logs/alert.log`) checks Docker daemon, every compose service (missing / not running / unhealthy), disk >80%, memory >85% (available), TLS <14 days. Telegram fires only when the set of issues changes (plus a 24 h reminder and a "resolved" message). It pings `HEALTHCHECKS_URL` on **every** run (`/fail` on issues), so a dead host or dead cron also alerts via healthchecks.io.
+  - Setup in `/etc/eigenstack/alert.env` (chmod 600): `TG_BOT_TOKEN`, `TG_CHAT_ID` (bot via @BotFather, chat id via `getUpdates`), `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` (a separate check from the backup one).
+  - Cron (root): `*/10 * * * * /bin/bash /home/serg/eigenstack/scripts/health-alert.sh >> /home/serg/eigenstack/logs/alert.log 2>&1`
 
 ## Adding & removing services
 

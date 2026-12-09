@@ -3,6 +3,7 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+- health-alert: root cron every 10 min; detects Docker down and missing containers (vs `compose config --services`); heartbeat to healthchecks.io on every run; Telegram only on state change + recovery.
 - Backup: new `scripts/backup.sh` (always restarts services, verifies archives, plain tar, offsite + single healthchecks ping); compose `name: eigenstack`.
 - fail2ban: bans now applied in `DOCKER-USER` (previously ineffective for Docker ports); new `traefik-vaultwarden` jail.
 - Vaultwarden: removed dead websocket router (port 3012, 502) and `WEBSOCKET_ENABLED`; `ADMIN_TOKEN` documented as argon2 hash.
