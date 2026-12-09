@@ -128,8 +128,8 @@ sudo timedatectl set-timezone Europe/Berlin && sudo systemctl restart fail2ban
 | UFW active | ✅ |
 | `/etc/eigenstack` 700 root | ✅ |
 | Root cron (backup, health), logrotate | ✅ |
-| unattended-upgrades | ❌ not installed → section 4 |
-| fail2ban `sshd` jail | ⚠️ stock nftables action → section 5 override |
-| `X11Forwarding` | ⚠️ `yes` → section 2 |
+| unattended-upgrades | ✅ |
+| fail2ban `sshd` jail (iptables) | ✅ |
+| `X11Forwarding no` | ✅ |
 | `docker` group | ⚠️ one extra account besides the admin → verify it is intended (section 1) |
 | Host timezone | UTC (optional, section 9) |
