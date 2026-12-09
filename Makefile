@@ -1,7 +1,7 @@
 # eigenstack Makefile
 # Usage: make <target>
 
-.PHONY: verify lint test up down restart logs status smoke backup offsite restore restore-test host-audit add-service remove-service update
+.PHONY: verify lint test up down restart logs status smoke backup offsite restore restore-test host-audit update
 
 ## Validate the stack config (the agent/CI check; does not touch running services)
 verify:
@@ -79,10 +79,3 @@ restore-test:
 host-audit:
 	bash scripts/host-audit.sh
 
-## Add a new service interactively (compose block + Traefik labels)
-add-service:
-	bash scripts/add-service.sh
-
-## Remove a service interactively (block + unused volume declaration)
-remove-service:
-	bash scripts/remove-service.sh

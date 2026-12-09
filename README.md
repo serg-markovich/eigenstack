@@ -106,12 +106,14 @@ Retention: 7 daily / 5 weekly / 6 monthly. Integrity check of the repository (oc
 
 ## Adding & removing services
 
-```bash
-make add-service     # scaffold: compose block + Traefik labels + no-new-privileges, validated
-make remove-service  # removes service block, unused volume declaration, env hint
-```
+Copy an existing block in `docker-compose.yml` (e.g. `n8n`). Every service needs:
+- `networks: [eigen-web]` and Traefik labels: ``rule=Host(`${<NAME>_HOST}`)``, `tls=true`, `tls.certresolver=le`, `entrypoints=websecure`, `loadbalancer.server.port`;
+- `mem_limit`, a `healthcheck` (`make smoke` fails a service without one), `logging: *default-logging`, `security_opt: [no-new-privileges:true]`;
+- an image pinned to the current stable release; `<NAME>_HOST` in `.env.example` (placeholder) and in `.env` on the server.
 
-Flow: run **locally** → review diff → commit + push → on server `git pull`, set `<NAME>_HOST` in `.env` → `make up` (TLS auto; wildcard DNS already resolves). If the service keeps data in a named volume it is backed up automatically; on removal delete data with `docker volume rm eigenstack_<volume>` — scripts never delete data.
+Then `make verify` → branch + PR → on the server `git pull`, `make up`, `make smoke`. Security headers and TLS options apply to every router via the entrypoint; wildcard DNS needs no step; a named volume is backed up automatically.
+
+Removing: delete the block, its volume declaration (if unused) and the `<NAME>_HOST` lines, same PR flow; on the server `docker compose up -d --remove-orphans`. The data stays in the volume until `docker volume rm eigenstack_<volume>`.
 
 ## Security Notes
 - Vaultwarden `SIGNUPS_ALLOWED=false`; `/admin` protected by an argon2-hashed `ADMIN_TOKEN` (single-quoted in `.env`, see `.env.example`).
