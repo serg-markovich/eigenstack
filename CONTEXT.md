@@ -18,7 +18,7 @@ Planned work is split into **numbered sessions** below. One session = one conver
 unless the owner picks another. Within a session:
 1. Read the session block + §Decisions. If a fact on the server contradicts the plan → stop and ask.
 2. Check `git branch --no-merged main` first, then branch per AGENTS.md §Git. Small steps; after each: `make verify`,
-   `shellcheck scripts/*.sh`, tests (mock `docker`/`restic`/`curl` in the scratchpad), commit.
+   `make lint`, tests (mock `docker`/`restic`/`curl` in the scratchpad), commit.
 3. Server: read-only over SSH only (never write host/IP/key into the repo).
    Anything with `sudo`, cron, or the live stack goes into an **Owner deploy** block of ready-to-paste commands.
 4. No push / merge / tag — give the owner the commands. Never read `.env`, `/etc/eigenstack/*`, `backups/`.

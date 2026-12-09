@@ -13,7 +13,7 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
   `docker compose up/down`) unless asked.
 
 ## Commands
-- Verify (does not touch running services): `make verify` · `shellcheck scripts/*.sh`
+- Verify (does not touch running services): `make verify` · `make lint` (shellcheck, pinned in Makefile)
 - Lifecycle: `make up` / `make down` / `make restart` / `make logs` / `make status` / `make update`
 - After an update: `make smoke` (read-only, exit 1 on any ❌)
 - Backups: `sudo make backup` · `sudo make restore-test` · `make offsite` / `make restore` (all via `scripts/backup.sh`)
@@ -40,7 +40,7 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 - Do not push, merge, tag, or release unless asked. Merging does not deploy: the owner runs `git pull` + `make update`.
 
 ## Done means
-- `make verify` and `shellcheck scripts/*.sh` pass (CI runs both).
+- `make verify` and `make lint` pass (CI runs both).
 - Docs match the code: when a change makes README, `docs/`, `.env.example` or CONTEXT.md stale, fix them in the same
   commit (grep for the old name/value).
 

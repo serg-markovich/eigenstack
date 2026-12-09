@@ -93,7 +93,7 @@ fi
 
 # --- 4. unattended-upgrades --------------------------------------------------
 section "4. Automatic security updates"
-if dpkg -s unattended-upgrades 2>/dev/null | grep -q '^Status: install ok installed'; then
+if grep -q '^Status: install ok installed' <<<"$(dpkg -s unattended-upgrades 2>/dev/null)"; then
     ok "unattended-upgrades installed"
     auto=/etc/apt/apt.conf.d/20auto-upgrades
     if [ -r "$auto" ] \
@@ -178,7 +178,7 @@ n=$(crontab -l 2>/dev/null | grep -cE 'scripts/(backup|health-alert)\.sh')
 if [ "$n" -eq 3 ]; then ok "root cron has 3 eigenstack jobs"; else bad "root cron has $n eigenstack jobs (want 3; docs/host-setup.md §7)"; fi
 admin="${SUDO_USER:-}"
 if [ -n "$admin" ] && [ "$admin" != root ]; then
-    if crontab -u "$admin" -l 2>/dev/null | grep -q 'scripts/'; then
+    if grep -q 'scripts/' <<<"$(crontab -u "$admin" -l 2>/dev/null)"; then
         bad "user $admin has eigenstack cron jobs (they belong in root cron)"
     else
         ok "user $admin has no eigenstack cron jobs"
@@ -189,7 +189,7 @@ fi
 section "8. Log rotation"
 if [ -f /etc/logrotate.d/eigenstack ]; then
     ok "/etc/logrotate.d/eigenstack present"
-    if logrotate -d /etc/logrotate.d/eigenstack 2>&1 | grep -qi 'error'; then
+    if grep -qi 'error' <<<"$(logrotate -d /etc/logrotate.d/eigenstack 2>&1)"; then
         bad "logrotate -d reports errors"
     else
         ok "logrotate -d clean"
