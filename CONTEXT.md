@@ -22,7 +22,8 @@ unless the owner picks another. Within a session:
 3. Server: read-only over SSH only (never write host/IP/key into the repo).
    Anything with `sudo`, cron, or the live stack goes into an **Owner deploy** block of ready-to-paste commands.
 4. No push / merge / tag — give the owner the commands. Never read `.env`, `/etc/eigenstack/*`, `backups/`.
-5. Done = owner confirmed the deploy. Then: delete the session block, update §Now, CHANGELOG `[Unreleased]`, README if user-visible.
+5. Done = owner confirmed the deploy. Then: update §Now, CHANGELOG `[Unreleased]`, README if user-visible;
+   propose deleting the session block and delete it after the owner confirms.
 
 ## Next
 - n8n, once it is used: run the task runner as an external container (internal mode is deprecated).

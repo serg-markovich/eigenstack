@@ -48,16 +48,17 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 ## Docs rule
 Docs hold the current state, how to do things, and decisions with their reason — nothing else.
 History (what was fixed, removed, or found on which date) belongs in git and CHANGELOG, not in README/docs/CONTEXT.
-Do not document planned work as done; delete finished items instead of marking them.
+Do not document planned work as done; finished items are deleted (after owner OK), not marked done.
 
 ## Context
-Read `CONTEXT.md` before planning, multi-file changes, or any task touching
-status, roadmap, or past decisions. Skip it for small single-file fixes covered above.
+`CONTEXT.md` is read at session start (see Workspace baseline). Key sections:
 - §How to work — session protocol; §Now / §Next — current state and quick items
 - §Session N — planned work, one session per conversation, in order
 - §Decisions — do not reverse without asking
-After work that changes state, update §Now / §Next and remove the finished session block.
+A finished §Session N block is a finished item (see Workspace baseline).
 
 ## Workspace baseline
 - Small, scoped changes; do not refactor unrelated code.
 - Behavior change → add or update a test where the repo has tests; user-visible change → update docs.
+- Session: start by reading this repo's `CONTEXT.md` §Now / §Next, even for a concrete task. At the end, if state
+  changed, update §Now / §Next and propose deleting finished items; delete only after the owner confirms.
