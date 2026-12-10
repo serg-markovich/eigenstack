@@ -22,17 +22,31 @@ unless the owner picks another. Within a session:
 ## Next
 - n8n, once it is used: run the task runner as an external container (internal mode is deprecated).
 
-## Session 3 — first-run wizard `make init` (code; owner answers the prompts once)
-- Interactive `scripts/init.sh`: asks base domain, ACME email, TZ, dashboard user + password; derives hosts
-  (`traefik.`/`vault.`/`n8n.<domain>`); generates secrets (`N8N_ENCRYPTION_KEY` via `openssl rand`, dashboard bcrypt
-  with `$$` escaping, Vaultwarden argon2 via `vaultwarden hash`); writes `.env` from `.env.example` (chmod 600,
-  never overwrites an existing `.env` without asking). Optional step: render host files (fail2ban jails, logrotate,
-  cron lines) with `$PWD` / `$(id -un)`, print the `sudo` commands instead of running them.
-- Goal: zero personal values anywhere in the repo; a new user gets a working `.env` without reading every comment.
+## Session 3 — disaster recovery to a clean server (code + docs; owner runs one drill)
+Goal: a dead VPS is replaced from the offsite backup by a written, tested procedure with known RPO/RTO.
+Today `backup.sh restore` only unpacks into `restore-test/` and `test` uses throw-away containers: nothing restores
+into the live volumes of a new host.
+1. `backup.sh`: new mode that restores the latest snapshot (`.env` + volume archives) into the compose volumes of a
+   fresh install. Refuses if `.env` exists or any target volume is non-empty (can never overwrite live data).
+   Case in `tests/test-backup.sh`; Makefile target.
+2. `docs/disaster-recovery.md`: new VPS → host-setup → clone → `restic.env` from the recovery kit → restore → DNS →
+   `make up` + `make smoke`. State RPO (daily backup → up to 24 h) and the RTO measured in the drill.
+3. Recovery kit (README or the new doc): what must live outside the server — restic password, B2 keys, second copy of
+   `N8N_ENCRYPTION_KEY` — and where (password manager whose clients keep an offline copy, plus one copy outside it).
+4. Owner drill: full run on a temporary cheap VPS, time it, write the RTO into the doc, destroy the VPS.
 
 ## Later
-- SSO (Authelia, forward-auth) — **trigger: first new service without its own auth, or n8n in active use.**
-  Vaultwarden API/clients and n8n webhooks must bypass it. Light setup: file users + SQLite + TOTP/WebAuthn.
+- First-run wizard `make init` — **trigger: first external user, or using the repo as a chassis for client installs.**
+  Decided: writes only `.env` (chmod 600), no sudo, no external accounts; refuses if `.env` exists (edit by hand;
+  a server rebuild restores `.env` from backup, never re-inits — new `N8N_ENCRYPTION_KEY` = lost n8n credentials).
+  Driven by `.env.example` conventions, so a templated service needs no `init` change: `*_HOST=<sub>.yourdomain.de`
+  → user's domain; `changeme_generate_with_openssl` → `openssl rand`; any other placeholder is listed as "fill by hand".
+  Dashboard bcrypt via `docker run --rm -i httpd:2.4-alpine htpasswd -niB` (password on stdin, `$` → `$$`).
+  Vaultwarden `ADMIN_TOKEN` stays empty (`/admin` off); a doc section covers enabling it to invite the first user.
+  Host files (fail2ban, cron, logrotate) stay in `docs/host-setup.md`.
+- SSO (Authelia, forward-auth) — **trigger: first new service without its own auth.** Today it would only cover the
+  Traefik dashboard: Vaultwarden API/clients and n8n webhooks must bypass it, n8n has its own users.
+  Light setup: file users + SQLite + TOTP/WebAuthn.
 - External uptime check (UptimeRobot, one monitor on n8n `/healthz`) — **trigger: n8n automations/public webhooks in active use.**
 - Beszel (hub + agent) for metrics history; agent via socket-proxy `DOCKER_HOST`, never the raw socket.
 
