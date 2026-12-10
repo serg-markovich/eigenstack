@@ -22,32 +22,69 @@ unless the owner picks another. Within a session:
 ## Next
 - n8n, once it is used: run the task runner as an external container (internal mode is deprecated).
 
-## Session 3 — disaster recovery to a clean server (code + docs; owner runs one drill)
-Goal: a dead VPS is replaced from the offsite backup by a written, tested procedure with known RPO/RTO.
-Today `backup.sh restore` only unpacks into `restore-test/` and `test` uses throw-away containers: nothing restores
-into the live volumes of a new host.
-1. `backup.sh`: new mode that restores the latest snapshot (`.env` + volume archives) into the compose volumes of a
-   fresh install. Refuses if `.env` exists or any target volume is non-empty (can never overwrite live data).
-   Case in `tests/test-backup.sh`; Makefile target.
-2. `docs/disaster-recovery.md`: new VPS → host-setup → clone → `restic.env` from the recovery kit → restore → DNS →
-   `make up` + `make smoke`. State RPO (daily backup → up to 24 h) and the RTO measured in the drill.
-3. Recovery kit (README or the new doc): what must live outside the server — restic password, B2 keys, second copy of
-   `N8N_ENCRYPTION_KEY` — and where (password manager whose clients keep an offline copy, plus one copy outside it).
-4. Owner drill: full run on a temporary cheap VPS, time it, write the RTO into the doc, destroy the VPS.
+## Direction
+Open-source chassis (this repo, MIT) that a small business (1–20 people, EU/DSGVO) can run in production; the paid part
+is operating it (setup, updates, recovery, support under its own contract), not the code.
+- Public chassis + **private per-client config** (`.env`, `compose.override.yml` for extra services, client docs).
+  No client name, data or config ever enters this repo.
+- The owner's own VPS is the staging instance: updates are tested here, clients get a tagged release, not `main`.
+- Sessions 3–9 below are the path to that; each must stay usable for a single self-hoster too.
 
-## Later
-- First-run wizard `make init` — **trigger: first external user, or using the repo as a chassis for client installs.**
-  Decided: writes only `.env` (chmod 600), no sudo, no external accounts; refuses if `.env` exists (edit by hand;
-  a server rebuild restores `.env` from backup, never re-inits — new `N8N_ENCRYPTION_KEY` = lost n8n credentials).
+## Session 3 — data safety: recovery to a clean server + backups the server cannot delete (owner runs one drill)
+Today `backup.sh restore` only unpacks into `restore-test/`, `test` uses throw-away containers: nothing restores into
+the live volumes of a new host. And the server holds keys that can delete its own offsite backups (ransomware risk).
+1. `backup.sh`: mode that restores the latest snapshot (`.env` + volume archives) into the compose volumes of a fresh
+   install. Refuses if `.env` exists or any target volume is non-empty. Case in `tests/test-backup.sh`; Makefile target.
+2. Append-only offsite: the server's B2 key cannot delete (no `deleteFiles`, or Object Lock); old snapshots are removed
+   by a bucket lifecycle rule or `forget/prune` from a trusted machine. Check restic + B2 behaviour before choosing.
+3. Recovery kit: what lives outside the server (restic password, B2 keys, copy of `N8N_ENCRYPTION_KEY`) and where
+   (password manager with offline client copies + one copy outside it).
+4. `docs/disaster-recovery.md`: new VPS → host-setup → clone → `restic.env` from the kit → restore → DNS → `make up`
+   + `make smoke`. State RPO (daily → up to 24 h until Session 4) and the RTO measured in the drill.
+5. Owner drill on a temporary cheap VPS: time it, write the RTO into the doc, destroy the VPS.
+
+## Session 4 — near-zero data loss for the databases
+Goal: RPO of seconds/minutes instead of 24 h. Decide first, then build:
+- Litestream sidecar (continuous SQLite replication to B2, RPO ~seconds) vs hourly online `sqlite3 .backup` into the
+  existing restic chain (RPO 1 h, no new container). Check WAL mode for n8n's SQLite and the B2 request volume.
+- n8n on SQLite vs Postgres (n8n recommends Postgres for production); Postgres would need its own WAL archiving.
+- Files outside the DB (Vaultwarden attachments, n8n binary data) keep the regular backup.
+- Restore path + `restore-test` + DR doc updated to the new chain.
+
+## Session 5 — users and mail
+- SMTP relay, optional and env-driven (`SMTP_HOST/PORT/SECURITY/FROM/USERNAME/PASSWORD` → Vaultwarden + n8n; empty =
+  mail off). Doc: client's own mailbox (M365, Google, IONOS…, app password) or an EU transactional service (e.g. Brevo).
+- Vaultwarden: first-user invite via temporarily enabled `/admin`, org policy "2FA required", Emergency Access.
+- Offboarding checklist: Vaultwarden, n8n, SSH keys, shared secrets.
+
+## Session 6 — admin access via VPN
+SSH and the Traefik dashboard reachable only through the VPN; publicly only 80/443. Choose WireGuard vs Tailscale/
+Headscale first (same VPN as planned for users). Update `host-setup.md`, `host-audit.sh` (+ test), `fail2ban` docs.
+
+## Session 7 — ownership and exit (no vendor lock-in, bus factor)
+- All accounts in the client's name: domain, VPS, B2, mail; the operator gets delegated access only.
+- Sealed recovery kit held by the client + a one-page "how another admin takes over" guide.
+- Handover document template: what runs, where access lives, RPO/RTO, contacts.
+
+## Session 8 — multi-client operations
+- Versioned releases of the chassis (tags + CHANGELOG, semver); update flow: staging (owner VPS) → tag → clients.
+- Client overlay layout (private repo or folder: `.env`, `compose.override.yml`); chassis code never forked per client.
+- First-run wizard `make init`. Decided: writes only `.env` (chmod 600), no sudo, no external accounts; refuses if
+  `.env` exists (edit by hand; a rebuild restores `.env` from backup — new `N8N_ENCRYPTION_KEY` = lost n8n credentials).
   Driven by `.env.example` conventions, so a templated service needs no `init` change: `*_HOST=<sub>.yourdomain.de`
   → user's domain; `changeme_generate_with_openssl` → `openssl rand`; any other placeholder is listed as "fill by hand".
   Dashboard bcrypt via `docker run --rm -i httpd:2.4-alpine htpasswd -niB` (password on stdin, `$` → `$$`).
-  Vaultwarden `ADMIN_TOKEN` stays empty (`/admin` off); a doc section covers enabling it to invite the first user.
-  Host files (fail2ban, cron, logrotate) stay in `docs/host-setup.md`.
+  Vaultwarden `ADMIN_TOKEN` stays empty (`/admin` off). Host files stay in `docs/host-setup.md`.
+- External uptime check per client (UptimeRobot or similar); alerts go to the operator and the client.
+
+## Session 9 — compliance pack (doc templates)
+TOM (technical and organisational measures, largely what this repo already does), retention and deletion (access logs
+14 days, backups up to 6 months — what a deletion request means for backups), AVV checklist (VPS, B2 EU region, mail).
+
+## Later
 - SSO (Authelia, forward-auth) — **trigger: first new service without its own auth.** Today it would only cover the
   Traefik dashboard: Vaultwarden API/clients and n8n webhooks must bypass it, n8n has its own users.
   Light setup: file users + SQLite + TOTP/WebAuthn.
-- External uptime check (UptimeRobot, one monitor on n8n `/healthz`) — **trigger: n8n automations/public webhooks in active use.**
 - Beszel (hub + agent) for metrics history; agent via socket-proxy `DOCKER_HOST`, never the raw socket.
 
 ## Not now
@@ -66,5 +103,8 @@ into the live volumes of a new host.
 - Host jobs run from **root** cron (need `/etc/eigenstack/*` and root-owned `logs/`).
 - Deploys stay manual (`git pull` + `make update` over SSH); no push-triggered auto-deploy (reasons: `docs/host-setup.md` §10).
 - n8n majors are done by hand, not by Dependabot (`.github/dependabot.yml` ignore); see `docs/updating.md`.
+- Failover is manual: automatic detection (alerts) + one restore command run by a human. No auto-failover: a false
+  "server dead" would leave two instances accepting writes, which is worse than downtime.
+- Mail only through an SMTP relay (client's mailbox or a transactional service); never run a mail server.
 - Script tests are plain bash with mocks on `PATH`, run only in an isolated throw-away container (`make test`),
   so a forgotten mock can never reach the live stack or host.
