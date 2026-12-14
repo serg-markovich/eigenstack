@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Backups: compose volumes -> backups/*.tar -> restic offsite (Backblaze B2), plus restore tests.
+# Backups: compose volumes -> backups/*.tar -> restic offsite storage, plus restore tests.
 #
 #   backup.sh [run]   stop volume owners, archive every volume, restart, prune, offsite, ping
 #   backup.sh offsite push backups/ + .env to restic and apply retention

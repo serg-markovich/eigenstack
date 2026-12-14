@@ -61,7 +61,7 @@ update:
 backup:
 	bash scripts/backup.sh
 
-## Push backups/ + .env offsite via restic (Backblaze B2)
+## Push backups/ + .env offsite via restic (offsite storage)
 ## Requires /etc/eigenstack/restic.env — see README "Offsite backup"
 offsite:
 	bash scripts/backup.sh offsite

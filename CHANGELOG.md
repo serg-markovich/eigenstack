@@ -55,7 +55,7 @@ Hardening release after a full audit; deployed and verified on the VPS.
 - fail2ban jail `traefik-vaultwarden` (failed logins on `/identity/connect/token`).
 - Compose: shared log rotation (10m × 3), `mem_limit` per service, healthchecks (traefik `ping`, socket-proxy, n8n),
   `N8N_PROXY_HOPS=1`, `name: eigenstack`; Traefik security headers (HSTS, nosniff, referrer policy).
-- n8n service (pinned `1.123.102`); offsite backup via restic → Backblaze B2 (incl. `.env`), `make offsite` / `make restore`.
+- n8n service (pinned `1.123.102`); offsite backup via restic → offsite storage (incl. `.env`), `make offsite` / `make restore`.
 - `make add-service` / `make remove-service`; Dependabot for image tags and GitHub Actions.
 - `docs/`: fail2ban guide (DOCKER-USER, lazy chains, live test) and DNS/TLS guide; `AGENTS.md` + `CONTEXT.md`.
 

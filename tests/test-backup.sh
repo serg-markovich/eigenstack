@@ -9,7 +9,7 @@ set -uo pipefail
 setup() {
     R="$T/repo"
     export R RESTIC_ENV="$T/restic.env"
-    printf '%s\n' 'RESTIC_REPOSITORY=b2:test:repo' 'RESTIC_PASSWORD=test' \
+    printf '%s\n' 'RESTIC_REPOSITORY=s3:example.test/repo' 'RESTIC_PASSWORD=test' \
         'HEALTHCHECKS_URL=https://hc.test/backup' 'HEALTHCHECKS_RESTORE_URL=https://hc.test/restore' >"$RESTIC_ENV"
     cat >"$T/cfg.json" <<'EOF'
 {"name": "eigenstack",

@@ -25,7 +25,7 @@ cd ~/eigenstack
 git fetch && git checkout dependabot/<branch>                   # compose now shows the new tag
 
 sudo make restore-test        # stateful images only: runs the NEW image on a copy of real data, live stack untouched
-sudo make backup              # stops services briefly, then restic → B2
+sudo make backup              # stops services briefly, then restic → offsite storage
 make update                   # pull, recreate changed services, prune unused images
 ```
 

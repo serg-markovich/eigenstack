@@ -90,7 +90,7 @@ Check: `sudo fail2ban-client status` → `sshd, traefik-dashboard, traefik-vault
 
 ```bash
 sudo install -d -m 700 /etc/eigenstack
-sudo install -m 600 /dev/null /etc/eigenstack/restic.env   # B2 + restic password + HEALTHCHECKS_URL (backup) + HEALTHCHECKS_RESTORE_URL (restore test)
+sudo install -m 600 /dev/null /etc/eigenstack/restic.env   # storage credentials + restic password + HEALTHCHECKS_URL (backup) + HEALTHCHECKS_RESTORE_URL (restore test)
 sudo install -m 600 /dev/null /etc/eigenstack/alert.env    # TG_BOT_TOKEN, TG_CHAT_ID, HEALTHCHECKS_URL (host check)
 ```
 

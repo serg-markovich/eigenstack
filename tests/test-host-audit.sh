@@ -19,7 +19,7 @@ setup() {
     rm -f /etc/logrotate.d/traefik-access /var/run/reboot-required
 
     mkdir -p "$SECRETS_DIR" && chmod 700 "$SECRETS_DIR"
-    printf '%s\n' "RESTIC_REPOSITORY=b2:x" "RESTIC_PASSWORD=$SECRET_VALUE" \
+    printf '%s\n' "RESTIC_REPOSITORY=s3:x" "RESTIC_PASSWORD=$SECRET_VALUE" \
         "HEALTHCHECKS_URL=https://hc.test/a" "export HEALTHCHECKS_RESTORE_URL=https://hc.test/b" >"$SECRETS_DIR/restic.env"
     printf '%s\n' "TG_BOT_TOKEN=$SECRET_VALUE" "TG_CHAT_ID=1" "HEALTHCHECKS_URL=https://hc.test/c" >"$SECRETS_DIR/alert.env"
     chmod 600 "$SECRETS_DIR"/*.env

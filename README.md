@@ -14,7 +14,7 @@ Every claim below was verified on the live server, not just configured.
 | Docker API | Only via read-only socket-proxy on an `internal` network; the socket is never mounted elsewhere | compose config |
 | Containers | `no-new-privileges`, memory limits, healthchecks, pinned images + Dependabot | `make smoke` after every update |
 | Brute force | fail2ban bans dashboard + Vaultwarden login abuse in `DOCKER-USER` (UFW/`INPUT` can't see Docker ports) | live test from a phone: banned IP can't connect |
-| Backups | Nightly volume archives, always restarts services, archives verified, restic → B2 (encrypted, 7d/5w/6m) | `make restore-test` (monthly, automated) |
+| Backups | Nightly volume archives, always restarts services, archives verified, restic → offsite storage (encrypted, 7d/5w/6m) | `make restore-test` (monthly, automated) |
 | Alerting | Telegram on state change + healthchecks.io heartbeat (alerts when the host or cron is dead) | stopped n8n → alert → "resolved" |
 | Disk hygiene | Docker log rotation, logrotate for host logs, unused images pruned on update | `docker inspect`, `logrotate -d` |
 | Scripts | `backup.sh`, `host-audit.sh`, `smoke.sh` tested with mocked `docker`/`restic`/`curl` in an isolated container; pinned shellcheck | CI on every PR: `make lint` + `make test` |
@@ -28,7 +28,7 @@ flowchart LR
   f2b[fail2ban] -. reads access log, bans in DOCKER-USER .-> traefik
   vw --> vols[(volumes)]
   n8n --> vols
-  vols -->|backup.sh 03:00| local[(backups/*.tar)] -->|restic, encrypted| b2[(Backblaze B2)]
+  vols -->|backup.sh 03:00| local[(backups/*.tar)] -->|restic, encrypted| offsite[(offsite storage)]
   health[health-alert.sh every 10 min] --> tg[Telegram]
   health --> hc[healthchecks.io] -->|silence = alert| tg
 ```
@@ -76,17 +76,17 @@ Cron (root: 03:00 backup, monthly restore test) — installed with the real repo
 
 Restore a volume archive: `tar xf backups/<file>.tar -C <target-dir>` (older archives are `.tar.gz` → `tar xzf`).
 
-### Offsite (restic → Backblaze B2)
+### Offsite (restic → S3-compatible storage)
 
 Encrypted push of `backups/` + `.env` (all secrets). One-time setup:
 
 ```bash
-# 1. B2: create private bucket + app key
+# 1. Storage provider: create a private bucket + access key (any restic backend works)
 sudo apt install restic
 sudo install -d -m 700 /etc/eigenstack
-sudo nano /etc/eigenstack/restic.env   # B2_ACCOUNT_ID, B2_ACCOUNT_KEY,
+sudo nano /etc/eigenstack/restic.env   # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
                                        # RESTIC_PASSWORD (long random; losing it loses backups)
-                                       # RESTIC_REPOSITORY=b2:<bucket>  (s3: form needs AWS_* keys)
+                                       # RESTIC_REPOSITORY=s3:<endpoint>/<bucket>
 sudo chmod 600 /etc/eigenstack/restic.env
 sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic init'
 sudo make backup && sudo make restore-test   # first run + automated restore test

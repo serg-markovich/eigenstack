@@ -27,9 +27,9 @@ One numbered session = one conversation, in order unless the owner picks another
 Gap: nothing restores into the live volumes of a new host, and the server's keys can delete its own offsite backups.
 1. `backup.sh`: restore the latest snapshot (`.env` + volumes) into a fresh install; refuses if `.env` exists or a
    target volume is non-empty. Test case + Makefile target.
-2. Append-only offsite: the server's B2 key cannot delete (no `deleteFiles` or Object Lock); old snapshots go via a
-   bucket lifecycle rule or `prune` from a trusted machine. Check restic + B2 behaviour first.
-3. Recovery kit kept outside the server: restic password, B2 keys, copy of `N8N_ENCRYPTION_KEY`.
+2. Append-only offsite: the server's storage key cannot delete (no delete permission or Object Lock); old snapshots go
+   via a bucket lifecycle rule or `prune` from a trusted machine. Check restic + provider behaviour first.
+3. Recovery kit kept outside the server: restic password, storage keys, copy of `N8N_ENCRYPTION_KEY`.
 4. `docs/disaster-recovery.md`: new VPS → host-setup → clone → kit → restore → DNS → `make up` + `make smoke`;
    RPO (daily → up to 24 h) and RTO from the drill.
 5. Drill on a temporary VPS: time it, write the RTO into the doc, destroy the VPS.
@@ -50,7 +50,7 @@ SSH and the Traefik dashboard only through the VPN; publicly only 80/443. Choose
 Update `host-setup.md`, `host-audit.sh` (+ test), fail2ban docs.
 
 ## Session 5 — ownership and exit (no vendor lock-in)
-All accounts in the client's name (domain, VPS, B2, mail), operator has delegated access only. Sealed recovery kit at
+All accounts in the client's name (domain, VPS, offsite storage, mail), operator has delegated access only. Sealed recovery kit at
 the client, "how another admin takes over" page, handover template (what runs, access, RPO/RTO, contacts).
 
 ## Session 6 — multi-client operations
@@ -63,7 +63,7 @@ the client, "how another admin takes over" page, handover template (what runs, a
   Vaultwarden `ADMIN_TOKEN` left empty (`/admin` off).
 
 ## Session 7 — compliance pack (doc templates)
-TOM, retention and deletion (access logs 14 days, backups up to 6 months), AVV checklist (VPS, B2 EU region, mail).
+TOM, retention and deletion (access logs 14 days, backups up to 6 months), AVV checklist (VPS, offsite storage EU region, mail).
 
 ## Next
 - n8n, once it is used: run the task runner as an external container (internal mode is deprecated).

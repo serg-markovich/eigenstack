@@ -1,7 +1,7 @@
 # eigenstack — agent rules
 
 Public repo. Self-hosted cloud on a VPS: Docker Compose v2 with Traefik v3 (auto-TLS),
-docker-socket-proxy, Vaultwarden, n8n; fail2ban + logrotate on the host; restic → Backblaze B2 backups.
+docker-socket-proxy, Vaultwarden, n8n; fail2ban + logrotate on the host; restic → offsite storage backups.
 Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 
 ## Never
