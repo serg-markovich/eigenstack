@@ -5,7 +5,7 @@ docker-socket-proxy, Vaultwarden, n8n; fail2ban + logrotate on the host; restic 
 Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 
 ## Never
-- Never read, print, or commit `.env`, keys, or tokens; never track `traefik/certs/` (acme.json), `backups/`, `logs/`.
+- Never track `traefik/certs/` (acme.json), `backups/`, `logs/`.
 - Never mount `/var/run/docker.sock` anywhere: Docker API only via socket-proxy (`eigen-docker-proxy` network, `internal: true`).
 - Every service keeps `security_opt: - no-new-privileges:true`.
 - Vaultwarden keeps `SIGNUPS_ALLOWED=false`.
@@ -36,8 +36,7 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 - Anything the VPS runs (`docker-compose.yml`, `scripts/`, `traefik/`, `fail2ban/`, `Makefile`, image bumps) →
   branch `<type>/<topic>` + PR: CI gates it, and the branch is tested on the VPS before merge.
 - Docs only (`*.md`, `docs/`, `.env.example`) → commit straight to `main`.
-- Conventional Commits in English (`feat:`, `fix:`, `docs:`, `ci:`, `chore:`).
-- Do not push, merge, tag, or release unless asked. Merging does not deploy: the owner runs `git pull` + `make update`.
+- Merging does not deploy: the owner runs `git pull` + `make update`.
 
 ## Done means
 - `make verify`, `make lint` and `make test` pass (CI runs `lint` and `test`, plus `compose config` with `.env.example`).
@@ -58,7 +57,10 @@ Do not document planned work as done; finished items are deleted (after owner OK
 A finished §Session N block is a finished item (see Workspace baseline).
 
 ## Workspace baseline
+- Docs and commits in English. Conventional Commits (`feat:`, `fix:`, `docs:`, `ci:`, `chore:`).
+- Never read, print, or commit `.env`, keys, or tokens.
 - Small, scoped changes; do not refactor unrelated code.
 - Behavior change → add or update a test where the repo has tests; user-visible change → update docs.
+- Do not push, merge, tag, or release unless asked. Cloud/remote session: work on a branch, open a PR.
 - Session: start by reading this repo's `CONTEXT.md` §Now / §Next, even for a concrete task. At the end, if state
   changed, update §Now / §Next and propose deleting finished items; delete only after the owner confirms.
