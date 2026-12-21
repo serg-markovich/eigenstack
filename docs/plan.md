@@ -1,4 +1,4 @@
-# eigenstack — context
+# eigenstack — plan
 
 ## Now
 MAINTENANCE. Stack: Traefik v3.8.0, socket-proxy `3.4` (digest-pinned), Vaultwarden 1.37.5, n8n 3.6.0.
@@ -12,16 +12,7 @@ operating it (setup, updates, recovery, support under its own contract), not the
 - The owner's VPS is staging: updates are tested there, clients get a tagged release.
 - Every session must stay usable for a single self-hoster too.
 
-## How to work (read first)
-One numbered session = one conversation, in order unless the owner picks another.
-1. Read the session block + §Decisions. If a fact on the server contradicts the plan → stop and ask.
-2. `git branch --no-merged main`, then branch per AGENTS.md §Git. Small steps; after each: `make verify`, `make lint`,
-   `make test`, commit.
-3. Server: read-only over SSH (never write host/IP/key into the repo). Anything with `sudo`, cron or the live stack
-   goes into an **Owner deploy** block of ready-to-paste commands.
-4. No push / merge / tag — give the owner the commands. Never read `.env`, `/etc/eigenstack/*`, `backups/`.
-5. Done = owner confirmed the deploy. Then update §Now, CHANGELOG `[Unreleased]`, README if user-visible;
-   propose deleting the session block, delete it after the owner confirms.
+One numbered session = one conversation, in order unless the owner picks another. Procedure: the `/session` skill.
 
 ## Session 1 — data safety (owner runs one drill)
 Gap: nothing restores into the live volumes of a new host, and the server's keys can delete its own offsite backups.
@@ -80,17 +71,3 @@ TOM, retention and deletion (access logs 14 days, backups up to 6 months), AVV c
 - Prometheus/Grafana/Loki — overkill for this size.
 - Trivy in CI (a YAML-only repo gives it nothing to scan).
 - `${VAR:?}` required-variable syntax (adds friction to `make verify` without `.env`).
-
-## Decisions
-- Docker API only through socket-proxy with read-only access.
-- Secrets live only in `.env` and host files under `/etc/eigenstack/`; the restic offsite backup includes `.env`.
-- fail2ban uses `iptables-multiport`: Docker-published ports are banned in `DOCKER-USER` (they go through FORWARD,
-  not INPUT), sshd in `INPUT`. iptables, not nftables, because Docker on the host manages iptables.
-- Host jobs run from **root** cron (need `/etc/eigenstack/*` and root-owned `logs/`).
-- Deploys stay manual (`git pull` + `make update` over SSH); no push-triggered auto-deploy (reasons: `docs/host-setup.md` §10).
-- n8n majors are done by hand, not by Dependabot (`.github/dependabot.yml` ignore); see `docs/updating.md`.
-- Failover is manual: alerts detect, a human runs one restore command. Auto-failover on a false "server dead" leaves
-  two instances accepting writes — worse than downtime.
-- Mail only through an SMTP relay (client's mailbox or a transactional service); never run a mail server.
-- Script tests are plain bash with mocks on `PATH`, run only in an isolated throw-away container (`make test`),
-  so a forgotten mock can never reach the live stack or host.

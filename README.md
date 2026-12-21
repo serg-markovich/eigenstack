@@ -156,7 +156,7 @@ Removing: delete the block, its volume declaration (if unused) and the `<NAME>_H
 - Headers live in `traefik/dynamic/headers.yml`; TLS options in `traefik/dynamic/tls.yml`.
 
 ## More Docs
-- `AGENTS.md` — AI assistant rules; `CONTEXT.md` — tech snapshot & debt.
+- `CLAUDE.md` — AI assistant rules; `docs/plan.md` — state and planned work; `docs/decisions.md` — decisions.
 - Host guides: `docs/host-setup.md` (host baseline), `docs/fail2ban.md` (brute-force protection), `docs/dns.md` (records, Cloudflare, TLS), `docs/updating.md` (image updates and rollback), [SECURITY.md](SECURITY.md) (reporting).
 
 ## License
