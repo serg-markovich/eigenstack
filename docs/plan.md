@@ -16,14 +16,27 @@ One numbered session = one conversation, in order unless the owner picks another
 
 ## Session 1 — data safety (owner runs one drill)
 Gap: nothing restores into the live volumes of a new host, and the server's keys can delete its own offsite backups.
-1. `backup.sh`: restore the latest snapshot (`.env` + volumes) into a fresh install; refuses if `.env` exists or a
-   target volume is non-empty. Test case + Makefile target.
-2. Append-only offsite: the server's storage key cannot delete (no delete permission or Object Lock); old snapshots go
-   via a bucket lifecycle rule or `prune` from a trusted machine. Check restic + provider behaviour first.
-3. Recovery kit kept outside the server: restic password, storage keys, copy of `N8N_ENCRYPTION_KEY`.
-4. `docs/disaster-recovery.md`: new VPS → host-setup → clone → kit → restore → DNS → `make up` + `make smoke`;
-   RPO (daily → up to 24 h) and RTO from the drill.
-5. Drill on a temporary VPS: time it, write the RTO into the doc, destroy the VPS.
+Goal: a lost or compromised VPS comes back on a new host from the recovery kit alone; the server cannot delete its
+backups. Done when: a drill on a clean VM passed using only the DR doc and the kit, RTO/RPO are written down, and a
+delete attempt with the server's key did not stop a restore.
+Copies (3-2-1): archives on the VPS (fast rollback) · offsite storage in the EU the server cannot delete · weekly
+pull copy on the owner's laptop (owner's stack only, not for clients).
+Split: steps 1–2 one session (no VPS code), 3 one session (PR), 4–5 one session (PR + owner's manual setup), 6 one session.
+1. Storage decision: Hetzner Storage Box with snapshots vs B2 with a no-delete key (or another EU S3). Check restic
+   behaviour with each first. Result: one line in `docs/decisions.md` with the reason.
+2. Local test VM in WSL: Ubuntu 24.04 on KVM, cloud-init, ssh on `localhost:2222`, a "clean" snapshot; guide in
+   `docs/`. Result: ssh works, revert to the clean snapshot takes seconds.
+3. `backup.sh`: restore the latest snapshot (`.env` + volumes) into a fresh install; refuses if `.env` exists or a
+   target volume is non-empty. Test case + Makefile target. Result: `make verify/lint/test` green, restore passes on the VM.
+4. Offsite the server cannot delete: drop `--prune` from the server (`restic_push` in `backup.sh`); old snapshots are
+   pruned from the laptop. Attack drill on the VM: delete repo files with its key, then restore from the storage's
+   snapshot. Result: the delete did not stop the restore.
+5. Recovery kit outside the server: restic password, storage keys, copy of `N8N_ENCRYPTION_KEY`. Not only in
+   Vaultwarden (it runs on the same VPS): KeePass on the laptop + paper. Laptop: weekly `restic copy` + prune.
+   Result: kit in two places off the VPS, a fresh snapshot on the laptop.
+6. `docs/disaster-recovery.md`: new host → host-setup → clone → kit → restore → `make up` + `make smoke` (TLS checks
+   skipped on the VM: no public IP; TLS/DNS are checked on the first real move). Drill on the VM with only the doc and
+   the kit, timed. Result: RTO and RPO (daily → up to 24 h) written in the doc.
 
 ## Session 2 — less data loss for the databases
 Decide first: hourly online `sqlite3 .backup` into the restic chain (RPO 1 h, nothing new) vs Litestream sidecar
