@@ -3,7 +3,7 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
-- New `make recover` (`backup.sh recover [snapshot-id]`): fills a fresh install (`.env` + volumes) from an offsite snapshot, also from another host or repo path. Refuses if `.env`, running containers or volume data exist; archives are checked first, `.env` is written last.
+- New `make recover` (`backup.sh recover [snapshot-id]`): fills a fresh install (`.env` + volumes) from an offsite snapshot, also from another host or repo path. Refuses if `.env`, running containers or volume data exist; archives and the paths in the snapshot are checked first, `.env` is written last.
 - Optional `RESTIC_OPTION` in `restic.env`: one `-o` value for every restic call.
 - `make offsite` now pings healthchecks `/fail` when the upload fails (the `ERR` trap never fired inside `restic_push`) and skips `restic forget --prune` after a failed upload.
 - CI: `actions/checkout` pinned by commit SHA.

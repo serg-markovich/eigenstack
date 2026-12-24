@@ -112,11 +112,14 @@ make up && make smoke
 ```
 
 - After a break-in always pass an ID: someone with the server's key can add a newer junk snapshot, and `latest` takes it.
+- `.env` and the data are taken as they are in the snapshot. `COMPOSE_*` lines in `.env` can make Compose run another stack:
+  you get a warning, check them before `make up`.
 - It refuses, before changing anything, if `.env` exists, containers of the stack run or a target volume has data.
+  The volumes are checked again right before they are written.
 - Every archive is unpacked and its SQLite databases are checked before the first volume is written. `.env` comes last
   (mode 600), so no `.env` means the recovery is not complete.
 - If it stops half way, it names the volumes it wrote. Remove those by hand and run it again; it never deletes a volume.
-- It needs free disk space for the whole snapshot (up to 8 days of archives) in `restore-test/`.
+- It needs free disk space for the whole snapshot (up to 8 days of archives) plus the largest volume unpacked in `restore-test/`.
 
 ## Monitoring (lightweight)
 - **Restore test** (`sudo make restore-test`, monthly root cron): restores the latest snapshot into temporary volumes, starts isolated copies of the services (no Traefik labels, no ports, internal network only; secrets from the restored `.env`), waits for health, runs SQLite `integrity_check` on every database, tears everything down and pings a third healthchecks.io check (`HEALTHCHECKS_RESTORE_URL` in `/etc/eigenstack/restic.env`; period 31 days, grace 2 days). Live services are never stopped.

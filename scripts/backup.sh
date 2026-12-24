@@ -219,6 +219,8 @@ bad = 0
 for base, _, files in os.walk(sys.argv[1]):
     for f in files:
         p = os.path.join(base, f)
+        if os.path.islink(p) or not os.path.isfile(p):
+            continue   # a FIFO would block forever, a symlink may point outside
         try:
             with open(p, "rb") as fh:
                 if fh.read(16) != b"SQLite format 3\x00":
@@ -337,10 +339,21 @@ print(snap["id"], snap["time"], roots[0], snap.get("hostname", "?"), sep="\n")
 '
 }
 
-RECOVER_KEYS=() RECOVER_VOLS=() RECOVER_FILLED=() RECOVER_WORK=""
+RECOVER_KEYS=() RECOVER_VOLS=() RECOVER_FILLED=() RECOVER_WORK="" RECOVER_DONE=""
+# dies if the volume exists and is in use or has data
+recover_check_volume() {
+    local vol="$1" existing running content
+    existing=$(docker volume ls -q)
+    grep -Fxq -- "$vol" <<<"$existing" || return 0
+    running=$(docker ps -q --filter "volume=$vol")
+    [ -z "$running" ] || die "refusing: a running container uses volume $vol"
+    content=$(docker run --rm -v "$vol":/data:ro alpine:3 ls -A /data)
+    [ -z "$content" ] || die "refusing: volume $vol is not empty"
+}
+
 # recover_check <env-file>: sets RECOVER_KEYS/RECOVER_VOLS, dies unless this is a fresh install. Changes nothing.
 recover_check() {
-    local key vol running existing content
+    local key vol running
     if [ -e "$ROOT/.env" ] || [ -L "$ROOT/.env" ]; then
         die "refusing: $ROOT/.env exists — recover only fills a fresh install"
     fi
@@ -353,21 +366,14 @@ recover_check() {
     done < <(docker compose --env-file "$1" config --format json | discover)
     [ "${#RECOVER_KEYS[@]}" -gt 0 ] || die "no named volumes found in docker-compose.yml"
 
-    existing=$(docker volume ls -q)
-    for vol in "${RECOVER_VOLS[@]}"; do
-        grep -Fxq -- "$vol" <<<"$existing" || continue
-        running=$(docker ps -q --filter "volume=$vol")
-        [ -z "$running" ] || die "refusing: a running container uses volume $vol"
-        content=$(docker run --rm -v "$vol":/data:ro alpine:3 ls -A /data)
-        [ -z "$content" ] || die "refusing: volume $vol is not empty"
-    done
+    for vol in "${RECOVER_VOLS[@]}"; do recover_check_volume "$vol"; done
 }
 
 recover_exit() {
     local rc=$?
     set +e
     [ -n "$RECOVER_WORK" ] && rm -rf "$RECOVER_WORK"
-    [ "$rc" -eq 0 ] && return
+    [ -n "$RECOVER_DONE" ] && return   # not $rc: it is 0 after SIGTERM or a lost SSH session (SIGHUP)
     if [ "${#RECOVER_FILLED[@]}" -eq 0 ]; then
         log "recover FAILED (exit $rc): this run changed neither .env nor any volume"
     else
@@ -377,7 +383,7 @@ recover_exit() {
     fi
 }
 
-# Order: check -> download -> check again with the restored .env -> verify every archive -> volumes -> .env last,
+# Order: check -> download -> check again with the restored .env -> verify every archive -> check again -> volumes -> .env last,
 # so an existing .env always means a complete restore.
 cmd_recover() {
     local want="${1:-latest}"
@@ -404,6 +410,13 @@ cmd_recover() {
     local snap_backups="$RECOVER_WORK/snap${snap[2]}/backups" snap_env="$RECOVER_WORK/snap${snap[2]}/.env"
     [ -d "$snap_backups" ] || die "snapshot has no backups/"
     [ -f "$snap_env" ] && [ ! -L "$snap_env" ] && [ -s "$snap_env" ] || die "snapshot has no usable .env"
+    # the path comes from the snapshot: `..` or a symlink in it must not lead to files of this host
+    [ "$(realpath "$snap_backups")" = "$(realpath "$RECOVER_WORK")/snap${snap[2]}/backups" ] \
+        || die "unsafe path in the snapshot: ${snap[2]}"
+    # COMPOSE_FILE can point to any stack, even a remote one
+    local compose_vars
+    compose_vars=$(grep -aoE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_[A-Z_]+' "$snap_env" | tr -s '[:space:]' ' ' || true)
+    [ -z "$compose_vars" ] || log "WARN: the restored .env changes what Compose runs; check it before 'make up': $compose_vars"
 
     recover_check "$snap_env"   # the restored .env may change volume names, and the download took time
 
@@ -414,8 +427,8 @@ cmd_recover() {
         [ -n "$f" ] || die "no archive for volume '$key' in the snapshot (new volume? label it eigenstack.backup=false for the recovery)"
         log "checking $(basename "$f")"
         # a complete tar ends with two zero blocks; GNU tar accepts some truncated ones without an error
-        [ "$(stat -c %s "$f")" -ge 1024 ] && [ "$(tail -c 1024 "$f" | tr -d '\0' | wc -c)" -eq 0 ] \
-            || die "$(basename "$f") is truncated"
+        [ ! -L "$f" ] && [ "$(stat -c %s "$f")" -ge 1024 ] && [ "$(tail -c 1024 "$f" | tr -d '\0' | wc -c)" -eq 0 ] \
+            || die "$(basename "$f") is truncated or not a regular file"
         mkdir -p "$RECOVER_WORK/x"
         tar xf "$f" -C "$RECOVER_WORK/x" || die "$(basename "$f") is not a valid tar"
         sqlite_check "$RECOVER_WORK/x" || die "SQLite integrity check failed for '$key'"
@@ -427,11 +440,13 @@ cmd_recover() {
         [[ " ${RECOVER_KEYS[*]} " == *" $key "* ]] || log "WARN: not restored, no such volume in docker-compose.yml: $(basename "$f")"
     done
 
+    recover_check "$snap_env"   # verifying took time as well
     local project
     project=$(docker compose --env-file "$snap_env" config --format json \
         | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["name"])')
     for i in "${!RECOVER_KEYS[@]}"; do
         log "restoring $(basename "${archives[$i]}") -> volume ${RECOVER_VOLS[$i]}"
+        recover_check_volume "${RECOVER_VOLS[$i]}"   # filling the previous one took time
         # labels as Compose sets them, so `make up` adopts the volume without a warning
         docker volume create --label "com.docker.compose.project=$project" \
             --label "com.docker.compose.volume=${RECOVER_KEYS[$i]}" "${RECOVER_VOLS[$i]}" >/dev/null
@@ -443,6 +458,7 @@ cmd_recover() {
     chmod 600 "$snap_env"
     chown --reference="$ROOT" "$snap_env"   # not the old host's uid
     ln "$snap_env" "$ROOT/.env"             # atomic, fails if .env appeared meanwhile
+    RECOVER_DONE=1
     log "recover OK (${RECOVER_KEYS[*]}) — next: make up, make smoke"
 }
 

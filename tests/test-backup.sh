@@ -41,8 +41,14 @@ case "$args" in
     [ -n "${UP_AFTER_DOWNLOAD:-}" ] && grep -q "^restic restore" "$CALLS" && up=1
     [ -z "$up" ] || echo 0123abcd ;;
   *" volume ls "*) printf "%s\n" ${VOLS_EXIST:-other} ;;
-  *" ls -A /data "*) if [[ "$args" == *" ${VOL_FULL:-none}:/data:ro "* ]]; then echo db.sqlite; fi ;;
+  *" ls -A /data "*)
+    # FULL_AFTER_VERIFY / FULL_AFTER_FILL: VOL_FULL gets its data only after that point
+    [ -n "${FULL_AFTER_VERIFY:-}" ] && [ ! -e "$T/verified" ] && exit 0
+    [ -n "${FULL_AFTER_FILL:-}" ] && ! grep -q " tar xf " "$CALLS" && exit 0
+    if [[ "$args" == *" ${VOL_FULL:-none}:/data:ro "* ]]; then echo db.sqlite; fi ;;
   *" -v ${FILL_FAILS:-none}:/data "*" tar xf "*) exit 1 ;;
+  *" -v ${ENV_DURING_FILL:-none}:/data "*" tar xf "*) echo owner >"$R/.env" ;;
+  *" -v ${FILL_KILLED:-none}:/data "*" tar xf "*) kill -TERM "$PPID" ;;
   *" ps -a "*) printf "%s\n" eigenrt-20260101000000 eigenrt-20260101000000 eigenstack ;;
   *" up --no-start "*) cp "$(arg_after -f "$@")" "$T/test-compose.json" ;;
   *" ps --status running "*) seq "${RUNNING:-2}" ;;
@@ -67,13 +73,22 @@ case "$1" in
         if [ "$ts" = 20261201-030000 ] || [ "$k" = "${CORRUPT:-}" ]; then
           printf "SQLite format 3\000garbage" >"$T/v/$k/db.sqlite"
         fi
+        if [ -n "${FIFO:-}" ]; then mkfifo "$T/v/$k/pipe"; fi
         tar cf "$snap/backups/$k-$ts.tar" -C "$T/v/$k" .
         if [ "$k" = "${CORRUPT_TAR:-}" ]; then truncate -s "${TAR_SIZE:-700}" "$snap/backups/$k-$ts.tar"; fi
       done
     done
     if [ -n "${NO_ARCHIVE:-}" ]; then rm "$snap/backups/$NO_ARCHIVE"-*.tar; fi
     if [ -n "${EXTRA_ARCHIVE:-}" ]; then touch "$snap/backups/$EXTRA_ARCHIVE-20261208-030000.tar"; fi
-    if [ -n "${NO_SNAP_ENV:-}" ]; then rm "$snap/.env"; fi ;;
+    if [ -n "${NO_SNAP_ENV:-}" ]; then rm "$snap/.env"; fi
+    if [ -n "${LINK_ENV_DIR:-}" ]; then mv "$snap" "$T/outside"; ln -s "$T/outside" "$snap"; fi
+    if [ -n "${LINK_BACKUPS:-}" ]; then mv "$snap/backups" "$T/outside"; ln -s "$T/outside" "$snap/backups"; fi
+    if [ -n "${LINK_ARCHIVE:-}" ]; then
+      f="$snap/backups/$LINK_ARCHIVE-20261208-030000.tar"; mv "$f" "$T/a.tar"
+      # target path over 1024 bytes: the size of the link itself must not pass as an archive
+      ln -s "$(printf "/%.0s" {1..1100})$T/a.tar" "$f"
+    fi
+    if [ -n "${COMPOSE_LINE:-}" ]; then echo "$COMPOSE_LINE" >>"$snap/.env"; fi ;;
 esac'
     mock curl
 }
@@ -311,6 +326,56 @@ case_recover_bad_snapshot() {
     expect "no .env" test ! -e "$R/.env"
 }
 
+case_recover_race() {
+    setup
+    # `tail` runs once per archive while they are verified
+    mock tail 'touch "$T/verified"; exec /usr/bin/tail "$@"'
+    VOLS_EXIST="eigenstack_n8n-data vw-custom" VOL_FULL=vw-custom FULL_AFTER_VERIFY=1 recover
+    expect "data written during the verification" has "$T/out" 'refusing: volume vw-custom is not empty'
+    expect "archives were verified" test -e "$T/verified"
+    nothing_changed
+    : >"$CALLS"
+    VOLS_EXIST="eigenstack_n8n-data vw-custom" VOL_FULL=vw-custom FULL_AFTER_FILL=1 recover
+    expect "data written while the first volume is filled" has "$T/out" 'refusing: volume vw-custom is not empty'
+    expect "exit 1" [ "$rc" -eq 1 ]
+    expect "second volume not touched" has_not "$CALLS" 'volume create .*vw-custom|vw-custom:/data .*tar xf'
+    expect "names only the first" has "$T/out" 'docker volume rm eigenstack_n8n-data$'
+    expect "no .env" test ! -e "$R/.env"
+    ENV_DURING_FILL=vw-custom recover
+    expect ".env written meanwhile: exit 1" [ "$rc" -eq 1 ]
+    expect "and kept" [ "$(cat "$R/.env")" = owner ]
+}
+
+case_recover_hostile() {
+    setup
+    # <staging>/run-X/snap + /../../../../outside = $T/outside: exists on this host, not in the snapshot
+    mkdir -p "$T/outside/backups"; echo host >"$T/outside/.env"
+    SNAP_ROOT=/../../../../outside recover
+    expect "dot-dot in the path" has "$T/out" 'unsafe path in the snapshot'
+    nothing_changed
+    rm -r "$T/outside"
+    LINK_ENV_DIR=1 recover
+    expect "symlink in the path" has "$T/out" 'unsafe path in the snapshot'
+    nothing_changed
+    rm -r "$T/outside"
+    LINK_BACKUPS=1 recover
+    expect "backups/ is a symlink" has "$T/out" 'unsafe path in the snapshot'
+    nothing_changed
+    LINK_ARCHIVE=n8n-data recover
+    expect "archive is a symlink" has "$T/out" 'n8n-data-20261208-030000.tar is truncated or not a regular file'
+    nothing_changed
+    COMPOSE_LINE='COMPOSE_FILE=secret-value' recover
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "COMPOSE_* in .env reported by name" has "$T/out" "WARN: the restored .env changes what Compose runs.*: COMPOSE_FILE $"
+    expect "value not printed" has_not "$T/out" 'secret-value'
+}
+
+case_recover_fifo() {
+    setup
+    rc=0; FIFO=1 timeout 60 bash "$R/scripts/backup.sh" recover >"$T/out" 2>&1 || rc=$?
+    expect "does not hang on a FIFO in a volume" [ "$rc" -eq 0 ]
+}
+
 case_recover_half_way() {
     setup
     FILL_FAILS=vw-custom recover
@@ -323,6 +388,10 @@ case_recover_half_way() {
     expect "refuses until cleaned up" has "$T/out" 'refusing: volume eigenstack_n8n-data is not empty'
     recover
     expect "works after the clean-up" [ "$rc" -eq 0 ]
+    rm "$R/.env"
+    FILL_KILLED=vw-custom recover
+    expect "killed: no .env" test ! -e "$R/.env"
+    expect "killed: names what it wrote" has "$T/out" 'docker volume rm eigenstack_n8n-data vw-custom$'
 }
 
 case_restic_option() {
@@ -358,6 +427,9 @@ run_case "recover: .env exists → refused" case_recover_env_exists
 run_case "recover: running containers → refused" case_recover_stack_runs
 run_case "recover: volume with data → refused" case_recover_volume_full
 run_case "recover: corrupt or incomplete snapshot → nothing changed" case_recover_bad_snapshot
+run_case "recover: volume gets data meanwhile → refused before the write" case_recover_race
+run_case "recover: paths and links out of the snapshot → refused; COMPOSE_* → warning" case_recover_hostile
+run_case "recover: FIFO in a volume" case_recover_fifo
 run_case "recover: fails half way → says what to clean up" case_recover_half_way
 run_case "RESTIC_OPTION reaches every restic call" case_restic_option
 run_case "unknown command → exit 2" case_bad_arg
