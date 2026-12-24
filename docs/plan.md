@@ -24,10 +24,12 @@ pull copy on the owner's laptop (owner's stack only, not for clients).
 Split: steps 1–2 one session (no VPS code), 3 one session (PR), 4–5 one session (PR + owner's manual setup), 6 one session.
 1. Storage decision: Hetzner Storage Box with snapshots vs B2 with a no-delete key (or another EU S3). Check restic
    behaviour with each first. Result: one line in `docs/decisions.md` with the reason.
+   State: the proposal is ready (`docs/offsite-storage.md`); it waits for the owner's decision.
 2. Local test VM in WSL: Ubuntu 24.04 on KVM, cloud-init, ssh on `localhost:2222`, a "clean" snapshot; guide in
    `docs/`. Result: ssh works, revert to the clean snapshot takes seconds.
 3. `backup.sh`: restore the latest snapshot (`.env` + volumes) into a fresh install; refuses if `.env` exists or a
    target volume is non-empty. Test case + Makefile target. Result: `make verify/lint/test` green, restore passes on the VM.
+   State: `make recover` is written and tested in Docker on branch `feat/data-safety`; the run on the VM is open.
 4. Offsite the server cannot delete: drop `--prune` from the server (`restic_push` in `backup.sh`); old snapshots are
    pruned from the laptop. Attack drill on the VM: delete repo files with its key, then restore from the storage's
    snapshot. Result: the delete did not stop the restore.
