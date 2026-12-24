@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Backups: compose volumes -> backups/*.tar -> restic offsite storage, plus restore tests.
+# Backups: compose volumes -> backups/*.tar -> restic offsite storage, plus restore tests and recovery.
 #
 #   backup.sh [run]   stop volume owners, archive every volume, restart, prune, offsite, ping
 #   backup.sh offsite push backups/ + .env to restic and apply retention
 #   backup.sh restore unpack the latest snapshot into restore-test/ (never touches live volumes)
 #   backup.sh test    restore the latest snapshot into isolated throw-away containers,
 #                     check health + SQLite integrity, tear down, ping HEALTHCHECKS_RESTORE_URL
+#   backup.sh recover [snapshot-id]
+#                     fill a FRESH install (.env + live volumes) from a snapshot, default `latest`;
+#                     refuses if .env exists, the stack runs or a volume has data
 #
 # Run as root (cron): reads /etc/eigenstack/restic.env, talks to Docker.
 #   0 3 * * *  /bin/bash /path/to/eigenstack/scripts/backup.sh >> /path/to/eigenstack/backups/backup.log 2>&1
@@ -21,6 +24,7 @@
 # ALWAYS starts them again, even if tar/restic fails.
 # Healthchecks (URLs in the restic env file): HEALTHCHECKS_URL is pinged on success of the
 # WHOLE `run` chain (/fail otherwise); HEALTHCHECKS_RESTORE_URL the same for `test`.
+# RESTIC_OPTION (optional, same file): one `-o` value for every restic call, e.g. 'rclone.program=ssh user@host'
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -49,6 +53,9 @@ ping_hc() {
     fi
     curl -fsS -m 10 "${1}${2:-}" >/dev/null 2>&1 || true
 }
+
+# every call below goes through this; without RESTIC_OPTION it is plain restic
+restic() { command restic ${RESTIC_OPTION:+-o "$RESTIC_OPTION"} "$@"; }
 
 lock() {
     mkdir -p "$BACKUP_DIR"
@@ -82,7 +89,7 @@ for key, vol in sorted((cfg.get("volumes") or {}).items()):
 SERVICES=()
 cmd_run() {
     load_env
-    command -v restic >/dev/null || die "restic is not installed"
+    type -P restic >/dev/null || die "restic is not installed"
     cd "$ROOT"
     lock
 
@@ -156,7 +163,7 @@ restic_push() {
 
 cmd_offsite() {
     load_env
-    command -v restic >/dev/null || die "restic is not installed"
+    type -P restic >/dev/null || die "restic is not installed"
     restic_push || { ping_hc "${HEALTHCHECKS_URL:-}" "/fail"; die "offsite upload failed"; }
     ping_hc "${HEALTHCHECKS_URL:-}" ""
     log "Offsite backup done."
@@ -169,6 +176,15 @@ cmd_restore() {
     mkdir -p "$dest"
     restic restore latest --target "$dest"
     log "Restored to $dest — verify contents, then delete the folder."
+}
+
+# newest_archive <dir> <volume-key>: path of the newest archive of that volume, empty if there is none
+newest_archive() {
+    local f newest=""
+    for f in "$1"/*.tar; do
+        [[ "$(basename "$f")" =~ ^${2}${ARCHIVE_RE}$ ]] && newest="$f"   # glob is sorted -> last = newest
+    done
+    echo "$newest"
 }
 
 # --- restore test ------------------------------------------------------------
@@ -235,7 +251,7 @@ test_cleanup() {
 
 cmd_test() {
     load_env
-    command -v restic >/dev/null || die "restic is not installed"
+    type -P restic >/dev/null || die "restic is not installed"
     cd "$ROOT"
     lock
     trap test_cleanup EXIT
@@ -281,12 +297,9 @@ cmd_test() {
     log "creating isolated copies: services ${owners[*]}"
     docker compose -p "$TEST_PROJECT" -f "$TEST_FILE" up --no-start >/dev/null
 
-    local f latest
+    local latest
     for key in "${keys[@]}"; do
-        latest=""
-        for f in "$snap_backups"/*.tar; do
-            [[ "$(basename "$f")" =~ ^${key}${ARCHIVE_RE}$ ]] && latest="$f"   # glob is sorted -> last = newest
-        done
+        latest=$(newest_archive "$snap_backups" "$key")
         [ -n "$latest" ] || die "no archive for volume '$key' in the latest snapshot"
         log "restoring $(basename "$latest") -> ${TEST_PROJECT}_${key}"
         docker run --rm -v "${TEST_PROJECT}_${key}":/data -v "$snap_backups":/in:ro alpine:3 \
@@ -307,10 +320,137 @@ cmd_test() {
     log "restore test OK (${keys[*]})"
 }
 
+# --- recover -----------------------------------------------------------------
+# stdin: `restic snapshots --json <id>`; stdout, one per line: id, time, repo path on the old host, old hostname
+snapshot_info() {
+    python3 -I -c '
+import json, sys
+snaps = json.load(sys.stdin) or []
+if len(snaps) != 1:
+    sys.exit("expected exactly one snapshot, found %d" % len(snaps))
+snap = snaps[0]
+paths = snap.get("paths") or []
+roots = [p[:-len("/.env")] for p in paths if p.endswith("/.env") and p[:-len("/.env")] + "/backups" in paths]
+if not roots:
+    sys.exit("the snapshot was not made by backup.sh (no backups/ + .env): %s" % paths)
+print(snap["id"], snap["time"], roots[0], snap.get("hostname", "?"), sep="\n")
+'
+}
+
+RECOVER_KEYS=() RECOVER_VOLS=() RECOVER_FILLED=() RECOVER_WORK=""
+# recover_check <env-file>: sets RECOVER_KEYS/RECOVER_VOLS, dies unless this is a fresh install. Changes nothing.
+recover_check() {
+    local key vol running existing content
+    if [ -e "$ROOT/.env" ] || [ -L "$ROOT/.env" ]; then
+        die "refusing: $ROOT/.env exists — recover only fills a fresh install"
+    fi
+    running=$(docker compose --env-file "$1" ps -q)
+    [ -z "$running" ] || die "refusing: containers of this stack are running (see: docker compose ls)"
+
+    RECOVER_KEYS=() RECOVER_VOLS=()
+    while read -r key vol _; do
+        RECOVER_KEYS+=("$key"); RECOVER_VOLS+=("$vol")
+    done < <(docker compose --env-file "$1" config --format json | discover)
+    [ "${#RECOVER_KEYS[@]}" -gt 0 ] || die "no named volumes found in docker-compose.yml"
+
+    existing=$(docker volume ls -q)
+    for vol in "${RECOVER_VOLS[@]}"; do
+        grep -Fxq -- "$vol" <<<"$existing" || continue
+        running=$(docker ps -q --filter "volume=$vol")
+        [ -z "$running" ] || die "refusing: a running container uses volume $vol"
+        content=$(docker run --rm -v "$vol":/data:ro alpine:3 ls -A /data)
+        [ -z "$content" ] || die "refusing: volume $vol is not empty"
+    done
+}
+
+recover_exit() {
+    local rc=$?
+    set +e
+    [ -n "$RECOVER_WORK" ] && rm -rf "$RECOVER_WORK"
+    [ "$rc" -eq 0 ] && return
+    if [ "${#RECOVER_FILLED[@]}" -eq 0 ]; then
+        log "recover FAILED (exit $rc): this run changed neither .env nor any volume"
+    else
+        log "recover FAILED (exit $rc) half way: .env was not written, do not start the stack."
+        log "These volumes were empty before and now hold restored, maybe partial data: ${RECOVER_FILLED[*]}"
+        log "To try again, remove them by hand first: docker volume rm ${RECOVER_FILLED[*]}"
+    fi
+}
+
+# Order: check -> download -> check again with the restored .env -> verify every archive -> volumes -> .env last,
+# so an existing .env always means a complete restore.
+cmd_recover() {
+    local want="${1:-latest}"
+    [[ "$want" =~ ^(latest|[0-9a-f]{8,64})$ ]] || die "'$want' is not a snapshot ID (8-64 hex digits) or 'latest'"
+    load_env
+    type -P restic >/dev/null || die "restic is not installed"
+    cd "$ROOT"
+    trap recover_exit EXIT
+    recover_check .env.example   # cheap refusal before the download
+    lock
+
+    local info
+    local -a snap
+    info=$(restic snapshots --json "$want" | snapshot_info) || die "cannot use snapshot '$want'"
+    mapfile -t snap <<<"$info"
+    log "snapshot ${snap[0]:0:8} of ${snap[1]}, host ${snap[3]}, path ${snap[2]}"
+    [ "$want" != latest ] || log "WARN: using 'latest'; after a break-in pass the ID of a snapshot you trust"
+
+    mkdir -p "$ROOT/restore-test"
+    rm -rf "$ROOT"/restore-test/run-*   # leftovers of a killed run; the lock excludes a parallel one
+    RECOVER_WORK="$(mktemp -d "$ROOT/restore-test/run-XXXXXX")"
+    log "downloading it into $RECOVER_WORK"
+    restic restore "${snap[0]}" --target "$RECOVER_WORK/snap" >/dev/null
+    local snap_backups="$RECOVER_WORK/snap${snap[2]}/backups" snap_env="$RECOVER_WORK/snap${snap[2]}/.env"
+    [ -d "$snap_backups" ] || die "snapshot has no backups/"
+    [ -f "$snap_env" ] && [ ! -L "$snap_env" ] && [ -s "$snap_env" ] || die "snapshot has no usable .env"
+
+    recover_check "$snap_env"   # the restored .env may change volume names, and the download took time
+
+    local i f key
+    local -a archives=()
+    for key in "${RECOVER_KEYS[@]}"; do
+        f=$(newest_archive "$snap_backups" "$key")
+        [ -n "$f" ] || die "no archive for volume '$key' in the snapshot (new volume? label it eigenstack.backup=false for the recovery)"
+        log "checking $(basename "$f")"
+        # a complete tar ends with two zero blocks; GNU tar accepts some truncated ones without an error
+        [ "$(stat -c %s "$f")" -ge 1024 ] && [ "$(tail -c 1024 "$f" | tr -d '\0' | wc -c)" -eq 0 ] \
+            || die "$(basename "$f") is truncated"
+        mkdir -p "$RECOVER_WORK/x"
+        tar xf "$f" -C "$RECOVER_WORK/x" || die "$(basename "$f") is not a valid tar"
+        sqlite_check "$RECOVER_WORK/x" || die "SQLite integrity check failed for '$key'"
+        rm -rf "$RECOVER_WORK/x"
+        archives+=("$f")
+    done
+    for f in "$snap_backups"/*.tar; do
+        key=$(basename "$f" | sed -E "s/${ARCHIVE_RE}\$//")
+        [[ " ${RECOVER_KEYS[*]} " == *" $key "* ]] || log "WARN: not restored, no such volume in docker-compose.yml: $(basename "$f")"
+    done
+
+    local project
+    project=$(docker compose --env-file "$snap_env" config --format json \
+        | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["name"])')
+    for i in "${!RECOVER_KEYS[@]}"; do
+        log "restoring $(basename "${archives[$i]}") -> volume ${RECOVER_VOLS[$i]}"
+        # labels as Compose sets them, so `make up` adopts the volume without a warning
+        docker volume create --label "com.docker.compose.project=$project" \
+            --label "com.docker.compose.volume=${RECOVER_KEYS[$i]}" "${RECOVER_VOLS[$i]}" >/dev/null
+        RECOVER_FILLED+=("${RECOVER_VOLS[$i]}")
+        docker run --rm -v "${RECOVER_VOLS[$i]}":/data -v "$snap_backups":/in:ro alpine:3 \
+            tar xf "/in/$(basename "${archives[$i]}")" -C /data
+    done
+
+    chmod 600 "$snap_env"
+    chown --reference="$ROOT" "$snap_env"   # not the old host's uid
+    ln "$snap_env" "$ROOT/.env"             # atomic, fails if .env appeared meanwhile
+    log "recover OK (${RECOVER_KEYS[*]}) — next: make up, make smoke"
+}
+
 case "${1:-run}" in
     run)     cmd_run ;;
     offsite) cmd_offsite ;;
     restore) cmd_restore ;;
     test)    cmd_test ;;
-    *)       echo "usage: $0 [run|offsite|restore|test]" >&2; exit 2 ;;
+    recover) cmd_recover "${2:-}" ;;
+    *)       echo "usage: $0 [run|offsite|restore|test|recover [snapshot-id]]" >&2; exit 2 ;;
 esac

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/backup.sh: run / test with mocked docker, restic, curl.
+# scripts/backup.sh: run / test / recover with mocked docker, restic, curl.
 # shellcheck disable=SC2016  # mock bodies are single-quoted on purpose: they expand when the mock runs
 set -uo pipefail
 # shellcheck source=tests/lib.sh
@@ -35,15 +35,30 @@ case "$args" in
     dir=$(arg_after -v "$@" | grep ":/backups$"); dir=${dir%:/backups}
     name=$(printf "%s\n" "$@" | grep "^/backups/"); name=${name#/backups/}
     mkdir -p "$T/vol" && echo data >"$T/vol/f" && tar cf "$dir/$name" -C "$T/vol" . ;;
+  *" ps -q "*)
+    # recover: "docker compose ps -q" (stack) and "docker ps -q --filter volume=…"; UP_AFTER_DOWNLOAD: started meanwhile
+    case "$args" in *" compose "*) up="${STACK_UP:-}" ;; *) up="${VOL_USED:-}" ;; esac
+    [ -n "${UP_AFTER_DOWNLOAD:-}" ] && grep -q "^restic restore" "$CALLS" && up=1
+    [ -z "$up" ] || echo 0123abcd ;;
+  *" volume ls "*) printf "%s\n" ${VOLS_EXIST:-other} ;;
+  *" ls -A /data "*) if [[ "$args" == *" ${VOL_FULL:-none}:/data:ro "* ]]; then echo db.sqlite; fi ;;
+  *" -v ${FILL_FAILS:-none}:/data "*" tar xf "*) exit 1 ;;
   *" ps -a "*) printf "%s\n" eigenrt-20260101000000 eigenrt-20260101000000 eigenstack ;;
   *" up --no-start "*) cp "$(arg_after -f "$@")" "$T/test-compose.json" ;;
   *" ps --status running "*) seq "${RUNNING:-2}" ;;
 esac'
     mock restic '
+[ "$1" = -o ] && shift 2   # RESTIC_OPTION must arrive as one word
 case "$1" in
+  snapshots)
+    root="${SNAP_ROOT:-$R}"
+    [ -z "${NO_SNAP:-}" ] || { echo "[]"; exit 0; }
+    printf "[{\"id\":\"%s\",\"time\":\"2026-12-08T03:00:00Z\",\"hostname\":\"%s\",\"paths\":[\"%s/.env\",\"%s/${SNAP_DIR:-backups}\"]}]" \
+      "feedc0de$(printf "0%.0s" {1..56})" "${SNAP_HOST:-old-vps}" "$root" "$root" ;;
   backup) exit "${RESTIC_BACKUP_RC:-0}" ;;
   restore)
-    snap="$4$R"; mkdir -p "$snap/backups" "$T/v"; echo "N8N_ENCRYPTION_KEY=test" >"$snap/.env"
+    [ "${RESTIC_RESTORE_RC:-0}" = 0 ] || exit "$RESTIC_RESTORE_RC"
+    snap="$4${SNAP_ROOT:-$R}"; mkdir -p "$snap/backups" "$T/v"; echo "N8N_ENCRYPTION_KEY=test" >"$snap/.env"
     for k in n8n-data vaultwarden-data; do
       for ts in 20261201-030000 20261208-030000; do
         rm -rf "$T/v/$k"; mkdir -p "$T/v/$k"
@@ -53,8 +68,12 @@ case "$1" in
           printf "SQLite format 3\000garbage" >"$T/v/$k/db.sqlite"
         fi
         tar cf "$snap/backups/$k-$ts.tar" -C "$T/v/$k" .
+        if [ "$k" = "${CORRUPT_TAR:-}" ]; then truncate -s "${TAR_SIZE:-700}" "$snap/backups/$k-$ts.tar"; fi
       done
-    done ;;
+    done
+    if [ -n "${NO_ARCHIVE:-}" ]; then rm "$snap/backups/$NO_ARCHIVE"-*.tar; fi
+    if [ -n "${EXTRA_ARCHIVE:-}" ]; then touch "$snap/backups/$EXTRA_ARCHIVE-20261208-030000.tar"; fi
+    if [ -n "${NO_SNAP_ENV:-}" ]; then rm "$snap/.env"; fi ;;
 esac'
     mock curl
 }
@@ -172,6 +191,150 @@ case_restore_test_crashloop() {
     expect "fail ping" has "$CALLS" 'https://hc.test/restore/fail$'
 }
 
+# recover <args...>: fresh install, output in $T/out, exit code in $rc
+recover() { rc=0; bash "$R/scripts/backup.sh" recover "$@" >"$T/out" 2>&1 || rc=$?; }
+SNAP_ID='feedc0de0{56}'
+# nothing_changed: refused or failed before the first write
+nothing_changed() {
+    expect "exit 1" [ "$rc" -eq 1 ]
+    expect "no volume created or written" has_not "$CALLS" 'volume (create|rm)|tar xf'
+    expect "staging removed" [ -z "$(ls -A "$R/restore-test" 2>/dev/null)" ]
+    expect "says so" has "$T/out" 'changed neither .env nor any volume'
+}
+
+case_recover_ok() {
+    setup
+    SNAP_ROOT=/srv/old/place EXTRA_ARCHIVE=gone recover
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "shows ID, time, host, old path" has "$T/out" 'snapshot feedc0de of 2026-12-08T03:00:00Z, host old-vps, path /srv/old/place$'
+    expect "warns about latest" has "$T/out" "WARN: using 'latest'"
+    expect "resolves latest once" has "$CALLS" "^restic snapshots --json latest$"
+    expect "then uses the ID" has "$CALLS" "^restic restore $SNAP_ID --target "
+    expect "volume names from the restored .env" has "$CALLS" 'compose --env-file .*/snap/srv/old/place/.env config'
+    expect "default volume, Compose labels" has "$CALLS" \
+        'volume create --label com.docker.compose.project=eigenstack --label com.docker.compose.volume=n8n-data eigenstack_n8n-data$'
+    expect "newest archive" has "$CALLS" 'run --rm -v eigenstack_n8n-data:/data .* tar xf /in/n8n-data-20261208-030000.tar'
+    expect "custom volume name" has "$CALLS" 'run --rm -v vw-custom:/data .* tar xf /in/vaultwarden-data-20261208-030000.tar'
+    expect "external + opted-out skipped" has_not "$CALLS" '(ext|cache)(:/data|$)'
+    expect "unknown archive reported" has "$T/out" 'WARN: not restored.*gone-20261208'
+    expect ".env content" [ "$(cat "$R/.env")" = "N8N_ENCRYPTION_KEY=test" ]
+    expect ".env mode 600" [ "$(stat -c %a "$R/.env")" = 600 ]
+    expect "nothing started, stopped or removed" has_not "$CALLS" 'compose .*(up|start|stop|down)|volume rm|^restic forget'
+    expect "no pings" has_not "$CALLS" '^curl'
+    expect "staging removed" [ -z "$(ls -A "$R/restore-test")" ]
+    recover
+    expect "second run refuses" [ "$rc" -eq 1 ]
+    expect "because of .env" has "$T/out" 'refusing: .*/.env exists'
+}
+
+case_recover_id() {
+    setup
+    recover feedc0de
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "asks for that ID" has "$CALLS" '^restic snapshots --json feedc0de$'
+    expect "latest never used" has_not "$CALLS" 'latest'
+    expect "no latest warning" has_not "$T/out" 'latest'
+}
+
+case_recover_bad_id() {
+    setup
+    recover --no-lock
+    expect "exit 1" [ "$rc" -eq 1 ]
+    expect "no calls" [ ! -s "$CALLS" ]
+    NO_SNAP=1 recover deadbeef
+    expect "unknown snapshot reported" has "$T/out" "cannot use snapshot 'deadbeef'"
+    nothing_changed
+    SNAP_DIR=photos recover
+    expect "foreign snapshot reported" has "$T/out" 'not made by backup.sh'
+    nothing_changed
+}
+
+case_recover_env_exists() {
+    setup
+    echo keep >"$R/.env"
+    recover
+    expect "reason" has "$T/out" 'refusing: .*/.env exists'
+    expect "no calls" [ ! -s "$CALLS" ]
+    expect ".env untouched" [ "$(cat "$R/.env")" = keep ]
+    rm "$R/.env"; ln -s /nowhere "$R/.env"
+    recover
+    expect "dangling symlink refused too" has "$T/out" 'refusing: .*/.env exists'
+    nothing_changed
+}
+
+case_recover_stack_runs() {
+    setup
+    STACK_UP=1 recover
+    expect "reason" has "$T/out" 'refusing: containers of this stack are running'
+    expect "before any download" has_not "$CALLS" '^restic'
+    nothing_changed
+    VOLS_EXIST=vw-custom VOL_USED=1 recover
+    expect "foreign container" has "$T/out" 'refusing: a running container uses volume vw-custom'
+    nothing_changed
+    UP_AFTER_DOWNLOAD=1 recover
+    expect "started during the download" has "$T/out" 'refusing: containers of this stack are running'
+    expect "it was downloaded" has "$CALLS" '^restic restore'
+    nothing_changed
+}
+
+case_recover_volume_full() {
+    setup
+    # the second volume in order: the first one must stay untouched as well
+    VOLS_EXIST="eigenstack_n8n-data vw-custom" VOL_FULL=vw-custom recover
+    expect "reason" has "$T/out" 'refusing: volume vw-custom is not empty'
+    expect "before any download" has_not "$CALLS" '^restic'
+    expect "no .env" test ! -e "$R/.env"
+    nothing_changed
+    VOLS_EXIST="eigenstack_n8n-data vw-custom" recover
+    expect "empty volumes are fine" [ "$rc" -eq 0 ]
+}
+
+case_recover_bad_snapshot() {
+    setup
+    CORRUPT_TAR=vaultwarden-data recover
+    expect "truncated tar" has "$T/out" 'vaultwarden-data-20261208-030000.tar is truncated'
+    nothing_changed
+    CORRUPT_TAR=vaultwarden-data TAR_SIZE=4608 recover   # cut inside a zero page of the database
+    expect "cut in zeros" has "$T/out" 'vaultwarden-data-20261208-030000.tar is not a valid tar'
+    nothing_changed
+    CORRUPT=vaultwarden-data recover
+    expect "corrupt SQLite" has "$T/out" "SQLite integrity check failed for 'vaultwarden-data'"
+    nothing_changed
+    NO_ARCHIVE=vaultwarden-data recover
+    expect "missing archive" has "$T/out" "no archive for volume 'vaultwarden-data'"
+    nothing_changed
+    NO_SNAP_ENV=1 recover
+    expect "missing .env" has "$T/out" 'snapshot has no usable .env'
+    nothing_changed
+    RESTIC_RESTORE_RC=1 recover
+    nothing_changed
+    expect "no .env" test ! -e "$R/.env"
+}
+
+case_recover_half_way() {
+    setup
+    FILL_FAILS=vw-custom recover
+    expect "exit non-zero" [ "$rc" -ne 0 ]
+    expect "no .env" test ! -e "$R/.env"
+    expect "names what it wrote" has "$T/out" 'remove them by hand first: docker volume rm eigenstack_n8n-data vw-custom$'
+    expect "removes nothing itself" has_not "$CALLS" 'volume rm'
+    expect "staging removed" [ -z "$(ls -A "$R/restore-test")" ]
+    VOLS_EXIST="eigenstack_n8n-data vw-custom" VOL_FULL=eigenstack_n8n-data recover
+    expect "refuses until cleaned up" has "$T/out" 'refusing: volume eigenstack_n8n-data is not empty'
+    recover
+    expect "works after the clean-up" [ "$rc" -eq 0 ]
+}
+
+case_restic_option() {
+    setup
+    echo "RESTIC_OPTION='rclone.program=ssh -p 23 box'" >>"$RESTIC_ENV"
+    recover
+    expect "recover exit 0" [ "$rc" -eq 0 ]
+    bash "$R/scripts/backup.sh" offsite >"$T/out" 2>&1
+    expect "every restic call has it" has_not "$CALLS" '^restic [^-]'
+    expect "backup too" has "$CALLS" '^restic -o rclone.program=ssh -p 23 box backup '
+}
+
 case_bad_arg() {
     setup
     local rc=0; bash "$R/scripts/backup.sh" nope >"$T/out" 2>&1 || rc=$?
@@ -188,5 +351,14 @@ run_case "offsite: restic fails → /fail, no prune" case_offsite_fails
 run_case "test: isolated copies, newest archives, cleanup" case_restore_test_ok
 run_case "test: corrupt SQLite → /fail, cleanup" case_restore_test_corrupt
 run_case "test: container not running → /fail" case_restore_test_crashloop
+run_case "recover: other host and path → volumes, then .env; second run refuses" case_recover_ok
+run_case "recover: explicit snapshot ID" case_recover_id
+run_case "recover: bad, unknown or foreign snapshot" case_recover_bad_id
+run_case "recover: .env exists → refused" case_recover_env_exists
+run_case "recover: running containers → refused" case_recover_stack_runs
+run_case "recover: volume with data → refused" case_recover_volume_full
+run_case "recover: corrupt or incomplete snapshot → nothing changed" case_recover_bad_snapshot
+run_case "recover: fails half way → says what to clean up" case_recover_half_way
+run_case "RESTIC_OPTION reaches every restic call" case_restic_option
 run_case "unknown command → exit 2" case_bad_arg
 summary

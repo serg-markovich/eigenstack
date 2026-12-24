@@ -1,7 +1,7 @@
 # eigenstack Makefile
 # Usage: make <target>
 
-.PHONY: verify lint test up down restart logs status smoke backup offsite restore restore-test host-audit update
+.PHONY: verify lint test up down restart logs status smoke backup offsite restore restore-test recover host-audit update
 
 ## Validate the stack config (the agent/CI check; does not touch running services)
 verify:
@@ -74,6 +74,11 @@ restore:
 ## Run with sudo — does not stop or touch the live services
 restore-test:
 	bash scripts/backup.sh test
+
+## Fill a FRESH install (.env + volumes) from an offsite snapshot; refuses if .env or volume data exist
+## Run with sudo. SNAPSHOT=<id> picks a snapshot (default: latest)
+recover:
+	bash scripts/backup.sh recover $(SNAPSHOT)
 
 ## Audit the host against docs/host-setup.md (read-only; run with sudo)
 host-audit:

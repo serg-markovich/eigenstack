@@ -70,7 +70,7 @@ volumes:
       eigenstack.backup: "false"
 ```
 
-Subcommands: `backup.sh [run|offsite|restore|test]` (`make backup / offsite / restore / restore-test`).
+Subcommands: `backup.sh [run|offsite|restore|test|recover]` (`make backup / offsite / restore / restore-test / recover`).
 
 Cron (root: 03:00 backup, monthly restore test) — installed with the real repo path by [docs/host-setup.md §7](docs/host-setup.md#7-scheduled-jobs-root-cron).
 
@@ -94,7 +94,29 @@ sudo make backup && sudo make restore-test   # first run + automated restore tes
 
 Offsite upload is part of `backup.sh run`; `make offsite` runs it standalone (it pings healthchecks itself in that case).
 
+Optional in `restic.env`: `RESTIC_OPTION` is passed as `-o` to every restic call, for backends that need one,
+e.g. `RESTIC_OPTION='rclone.program=ssh user@host'`.
+
 Retention: 7 daily / 5 weekly / 6 monthly. Integrity check of the repository (occasionally): `sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic check'`.
+
+### Recover on a new host
+
+`make recover` fills a **fresh** install with `.env` and all volumes from an offsite snapshot. The new host may have
+another hostname and repo path. Prepare the host ([docs/host-setup.md](docs/host-setup.md)), clone the repo, do not create
+`.env`, put the same repository and password into `/etc/eigenstack/restic.env`, then:
+
+```bash
+sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic snapshots'   # add -o "$RESTIC_OPTION" if you use it
+sudo make recover SNAPSHOT=<id>   # without SNAPSHOT: latest
+make up && make smoke
+```
+
+- After a break-in always pass an ID: someone with the server's key can add a newer junk snapshot, and `latest` takes it.
+- It refuses, before changing anything, if `.env` exists, containers of the stack run or a target volume has data.
+- Every archive is unpacked and its SQLite databases are checked before the first volume is written. `.env` comes last
+  (mode 600), so no `.env` means the recovery is not complete.
+- If it stops half way, it names the volumes it wrote. Remove those by hand and run it again; it never deletes a volume.
+- It needs free disk space for the whole snapshot (up to 8 days of archives) in `restore-test/`.
 
 ## Monitoring (lightweight)
 - **Restore test** (`sudo make restore-test`, monthly root cron): restores the latest snapshot into temporary volumes, starts isolated copies of the services (no Traefik labels, no ports, internal network only; secrets from the restored `.env`), waits for health, runs SQLite `integrity_check` on every database, tears everything down and pings a third healthchecks.io check (`HEALTHCHECKS_RESTORE_URL` in `/etc/eigenstack/restic.env`; period 31 days, grace 2 days). Live services are never stopped.
