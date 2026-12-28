@@ -17,6 +17,7 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 - Lifecycle: `make up` / `make down` / `make restart` / `make logs` / `make status` / `make update`
 - After an update: `make smoke` (read-only, exit 1 on any ❌)
 - Backups: `sudo make backup` · `sudo make restore-test` · `make offsite` / `make restore` · fresh install only: `sudo make recover` (all via `scripts/backup.sh`)
+- Test VM (local, no live stack): `tests/vm.sh`, guide `docs/test-vm.md`
 - Host: `sudo make host-audit` (read-only) · `bash scripts/health-alert.sh`
 
 ## Where things live

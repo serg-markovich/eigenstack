@@ -3,7 +3,8 @@
 The server is gone or cannot be trusted. This brings the stack back on a new Ubuntu 24.04 host from the offsite backup.
 
 - **Data loss (RPO):** up to 24 hours, the backup runs once a day at 03:00.
-- **Duration (RTO):** RTO_TEXT
+- **Duration (RTO):** plan for one hour plus the DNS change. Measured in the test VM with a few MB of data and pasted
+  commands: about 10 minutes, of which host setup 2, image download 5, `make recover` 3 seconds, start and `make smoke` 1.5.
 
 ## 0. What you need: the recovery kit
 

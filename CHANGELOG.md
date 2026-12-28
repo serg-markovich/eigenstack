@@ -3,6 +3,11 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+- Install fixes found on a clean Ubuntu 24.04: `docs/host-setup.md` §1 installs `make`, `restic` and `htpasswd`, and creates the log folders. Without them fail2ban did not start at all (including the `sshd` jail) and the cron jobs could not run before the first manual backup.
+- Quick Start covers the first n8n and Vaultwarden user; `.env` is created with mode 600; new section "Limitations".
+- `make smoke` waits for certificates that are still being issued: right after the first `make up` it used to fail.
+- `ACME_EMAIL` removed: Traefik ignores environment variables when it has a config file, so the address was never used. The line in an existing `.env` can go.
+- New `docs/disaster-recovery.md`; `tests/vm.sh` + `docs/test-vm.md`: a local throw-away VM for install and recovery drills.
 - New `make recover` (`backup.sh recover [snapshot-id]`): fills a fresh install (`.env` + volumes) from an offsite snapshot, also from another host or repo path. Refuses if `.env`, running containers or volume data exist; archives and the paths in the snapshot are checked first, `.env` is written last.
 - `health-alert.sh` checks the services again when a backup has been running for 30 minutes: a stuck `backup.sh` used to switch these checks off for as long as it hung. The script now has tests.
 - Optional `RESTIC_OPTION` in `restic.env`: one `-o` value for every restic call.

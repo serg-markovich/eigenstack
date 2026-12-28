@@ -27,20 +27,22 @@ Split: steps 1–2 one session (no VPS code), 3 one session (PR), 4–5 one sess
    State: the proposal is ready (`docs/offsite-storage.md`); it waits for the owner's decision.
 2. Local test VM on the laptop: Ubuntu 24.04 on KVM, cloud-init, ssh on `localhost:2222`, a "clean" snapshot; guide in
    `docs/`. Result: ssh works, revert to the clean snapshot takes seconds.
-   Download on the laptop: `sudo apt install qemu-system-x86 qemu-utils cloud-image-utils restic rclone` and the image
-   `https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img`.
+   State: done, `tests/vm.sh` + `docs/test-vm.md`.
 3. `backup.sh`: restore the latest snapshot (`.env` + volumes) into a fresh install; refuses if `.env` exists or a
    target volume is non-empty. Test case + Makefile target. Result: `make verify/lint/test` green, restore passes on the VM.
-   State: `make recover` is written and tested in Docker on branch `feat/data-safety`; the run on the VM is open.
+   State: done, passed on the VM (branch `feat/data-safety`, not merged).
 4. Offsite the server cannot delete: drop `--prune` from the server (`restic_push` in `backup.sh`); old snapshots are
    pruned from the laptop. Attack drill on the VM: delete repo files with its key, then restore from the storage's
    snapshot. Result: the delete did not stop the restore.
+   State: the attack drill passed on the VM against a local append-only `rclone serve restic`. Open: the storage decision (step 1),
+   the change in `backup.sh`, the same drill against the real storage.
 5. Recovery kit outside the server: restic password, storage keys, copy of `N8N_ENCRYPTION_KEY`. Not only in
    Vaultwarden (it runs on the same VPS): KeePass on the laptop + paper. Laptop: weekly `restic copy` + prune.
    Result: kit in two places off the VPS, a fresh snapshot on the laptop.
-6. `docs/disaster-recovery.md`: new host → host-setup → clone → kit → restore → `make up` + `make smoke` (TLS checks
-   skipped on the VM: no public IP; TLS/DNS are checked on the first real move). Drill on the VM with only the doc and
+6. `docs/disaster-recovery.md`: new host → host-setup → clone → kit → restore → `make up` + `make smoke` (TLS on the VM
+   against a local test CA: no public IP; Let's Encrypt and DNS are checked on the first real move). Drill on the VM with only the doc and
    the kit, timed. Result: RTO and RPO (daily → up to 24 h) written in the doc.
+   State: doc written, drill passed with fake data and a hand-made kit. Open: repeat with the real kit (step 5).
 
 ## Session 2 — less data loss for the databases
 Decide first: hourly online `sqlite3 .backup` into the restic chain (RPO 1 h, nothing new) vs Litestream sidecar
