@@ -14,14 +14,20 @@ All notable changes to this project are documented in this file.
 - Compose files of your own are in the backup, `make recover` brings them back and `make report` names them. Until the first `sudo make backup` after
   the update, the restore test warns that the snapshot has none.
 - `EXECUTIONS_DATA_MAX_AGE` in `.env`: hours until finished n8n executions are deleted (default 336 = 14 days, as before).
+- A product of your own: template for API, worker, PostgreSQL and Redis, and `make release NAME=… VERSION=…`, which checks the new version and goes back
+  by itself if it does not work: [docs/own-product.md](docs/own-product.md).
+- `make smoke` asks for the path in the label `eigenstack.smoke-path` instead of `/`, for an API that answers 404 there.
 
 ### Changed
+- The daily backup no longer stops PostgreSQL.
+- `make smoke` warns about a service without a healthcheck instead of failing, and counts 5xx answers only within `SINCE` (default 30 minutes).
 - One compose file per service: `compose.core.yml`, `compose.vaultwarden.yml`, `compose.n8n.yml`. `docker-compose.yml` lists the default set.
   New services start from `docs/service-template.yml`.
 - `make up`, `make down`, `make restart` and `make update` also remove containers of the stack that are no longer in the compose files. Volumes stay.
 
 ### Fixed
 - `make restore-test` also starts what the services with data depend on, for example Redis. Without it such a service never became healthy.
+- `make report` counts a running service without a healthcheck as running.
 - `make report` says that the databases could be read only if the restore test did read them (SQLite and PostgreSQL).
 - `health-alert.sh` checks the certificates of the services that run, not every `*_HOST` in `.env`: `SMTP_HOST` caused a false alert if the mail
   server does not answer on port 443.

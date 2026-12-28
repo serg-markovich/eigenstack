@@ -6,7 +6,8 @@
 #   full     new install, users, backup, restore test, loss of everything, recovery (default)
 #   single   the same with Vaultwarden alone (COMPOSE_FILE in .env), then n8n is added and removed again
 #   product  an example product of one's own (tests/stack-product: API, worker, Redis, PostgreSQL, uploaded files):
-#            backup, hourly copy, restore test, a damaged table, loss of everything, recovery
+#            made from docs/product-template.yml: releases, backup, hourly copy, restore test, a damaged table, loss of
+#            everything, recovery
 #   upgrade  start an older version (default: the newest tag) with data and a workflow, back it up, switch to this tree,
 #            check both, then go back to the old version with that backup (docs/updating.md §3)
 # KEEP=1 leaves the stack and its folder for a look afterwards.
@@ -339,7 +340,7 @@ cmd_single() {
 
 app_add() { # <name>: a row in PostgreSQL, a job for the worker through Redis, an uploaded file
     for _ in $(seq 30); do      # the daily backup stopped it: Traefik needs a moment to see that it is healthy again
-        [ "$(status "https://app.$DOMAIN/")" != 200 ] || break
+        [ "$(status "https://app.$DOMAIN/healthz")" != 200 ] || break
         sleep 1
     done
     curl -sf -m 10 -X POST --data-binary "$1" "https://app.$DOMAIN/items" >/dev/null || die "the product does not accept '$1'"
@@ -352,6 +353,12 @@ app_check() { # <rows> <files>
         sleep 1
     done
     die "product: want rows=$1 done=$1 files=$2, got $got"
+}
+app_version() { # <tag>: in .env and in both containers
+    local got
+    got="$(sed -n 's/^APP_VERSION=//p' .env) $(docker inspect -f '{{.Config.Image}}' eigenstack-app eigenstack-app-worker | sed 's/.*://' | xargs)"
+    [ "$got" = "$1 $1 $1" ] || die "want version $1 in .env, API and worker; got $got"
+    ok "version $1 runs"
 }
 db() { docker compose exec -T app-db psql -XAt -v ON_ERROR_STOP=1 -U app -d "${2:-app}" -c "$1" </dev/null; }
 # fails <text that explains it> <command...>
@@ -371,20 +378,40 @@ cmd_product() {
     use_this_tree; test_ca; point_to_test_ca
     # the report asks git which files are not part of the repo
     (git init -q . && git add -A && git -c user.name=test -c user.email=test@example.test commit -qm test) || die "git"
-    cp "$SRC/tests/stack-product/compose.app.yml" .
+    sed 's/<name>/app/g; s/<NAME>/APP/g; s/<image>/eigenstack-test-app/; s/<port>/8000/g; s#<health path>#/healthz#g
+        s#<worker command>#"python", "-u", "/app.py", "worker"#' "$SRC/docs/product-template.yml" >compose.app.yml
+    ! grep -vE '^ *#' compose.app.yml | grep '<[a-zA-Z ]*>' || die "placeholders are left in compose.app.yml"
+    cp compose.app.yml "$WORK/compose.app.yml"
     quiet docker build -t eigenstack-test-app:1 "$SRC/tests/stack-product"
+    docker tag eigenstack-test-app:1 eigenstack-test-app:2
+    printf 'FROM eigenstack-test-app:1\nENV BROKEN=1\n' | quiet docker build -t eigenstack-test-app:broken -
     quiet make init "DOMAIN=$DOMAIN"
-    printf '%s\n' "APP_HOST=app.$DOMAIN" "APP_DB_PASSWORD=stack-test'quote" >>.env
+    printf '%s\n' "APP_HOST=app.$DOMAIN" APP_VERSION=1 "APP_DB_PASSWORD=stack-test'quote" >>.env
     choose compose.core.yml:compose.app.yml
     quiet make up
     trust_test_ca; smoke
     running app app-worker app-db app-redis
+
+    step "releases"
+    local db_start
+    db_start="$(docker inspect -f '{{.State.StartedAt}}' eigenstack-app-db)"
+    quiet make release NAME=app VERSION=2
+    app_version 2
+    fails 'broken was not released, 2 runs again' make release NAME=app VERSION=broken
+    grep -q 'migration failed' "$WORK/out" || die "release does not show why the new version failed"
+    app_version 2
+    fails 'nothing was changed' make release NAME=app VERSION=missing
+    app_version 2
+    quiet make release NAME=app VERSION=1
+    app_version 1
 
     step "backup, hourly copy, restore test"
     new_repo
     db "create table ledger as select i, repeat(md5(i::text), 20) as line from generate_series(1, 2000) i" >/dev/null
     app_add first; app_check 1 1
     quiet as_root make backup; log_like_cron
+    [ "$(docker inspect -f '{{.State.StartedAt}}' eigenstack-app-db)" = "$db_start" ] || die "the release or the backup stopped PostgreSQL"
+    ok "PostgreSQL ran through all of it"
     app_add second; app_check 2 2      # the row is only in the hourly copy, the file is in none
     # new since the daily archive: a role and a database that belongs to it
     db "create role reader login password 'x'" >/dev/null
@@ -424,7 +451,7 @@ cmd_product() {
     quiet as_root env "DB_SNAPSHOT=$good_db" make recover "SNAPSHOT=$good"
     grep -E 'recover OK|on top|own compose|WARN' "$WORK/out"
     [ -z "$(docker ps -aq --filter name=eigenstack-recover)" ] || die "recover left a container"
-    cmp compose.app.yml "$SRC/tests/stack-product/compose.app.yml" || die "compose.app.yml is not back"
+    cmp compose.app.yml "$WORK/compose.app.yml" || die "compose.app.yml is not back"
     quiet make up
     trust_test_ca; smoke
     running app app-worker app-db app-redis
@@ -509,7 +536,7 @@ ENV
 main() {
     guard
     local mode="${1:-full}"
-    case "$mode" in full|single|product|upgrade) ;; *) sed -n '5,11s/^# //p' "$0" >&2; exit 2 ;; esac
+    case "$mode" in full|single|product|upgrade) ;; *) sed -n '5,12s/^# //p' "$0" >&2; exit 2 ;; esac
     WORK="$(mktemp -d)"; chmod 755 "$WORK"; mkdir "$WORK/stack"; cd "$WORK/stack"
     trap finish EXIT
     echo "$HOSTS_LINE" | sudo tee -a /etc/hosts >/dev/null

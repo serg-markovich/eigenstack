@@ -1,7 +1,7 @@
 # eigenstack Makefile
 # Usage: make <target>
 
-.PHONY: init runner-token vault-admin-on vault-admin-off db-backup verify lint test up down restart logs status smoke backup offsite restore restore-test recover host-audit report update
+.PHONY: init runner-token vault-admin-on vault-admin-off db-backup verify lint test release up down restart logs status smoke backup offsite restore restore-test recover host-audit report update
 
 ## New install: write .env from .env.example with random secrets. Refuses if .env exists
 init:
@@ -18,13 +18,15 @@ vault-admin-off:
 	@bash scripts/vault-admin.sh off
 
 ## Validate the stack config (the agent/CI check; does not touch running services)
-## the chosen set, the base with each single service file, and the template for new services
+## the chosen set, the base with each single service file, and the templates for new services
 verify:
 	docker compose config --quiet
 	@set -e; for f in $(filter-out compose.core.yml,$(wildcard compose.*.yml)); do \
 		COMPOSE_FILE=compose.core.yml:$$f docker compose config --quiet; echo "✅ $$f works alone"; done
-	@sed 's/<name>/example/g; s/<NAME>/EXAMPLE/g; s/<image>:<version>/example:1/; s/<port>/80/g' docs/service-template.yml \
-		| EXAMPLE_HOST=example.test docker compose -f compose.core.yml -f - config --quiet
+	@set -e; for f in docs/service-template.yml docs/product-template.yml; do \
+		sed 's/<name>/example/g; s/<NAME>/EXAMPLE/g; s/<version>/1/; s/<image>/example/; s/<port>/80/g; s#<health path>#/#g; s/<worker command>/"true"/' $$f \
+		| EXAMPLE_HOST=example.test EXAMPLE_VERSION=1 EXAMPLE_DB_PASSWORD=x docker compose -f compose.core.yml -f - config --quiet; \
+		echo "✅ $$f"; done
 	@echo "✅ compose config OK"
 
 ## Shellcheck all scripts with the pinned version (same image locally and in CI; bump tag + digest together)
@@ -64,7 +66,7 @@ status:
 	docker compose ps
 
 ## Post-update smoke test (read-only): image tags = compose, healthy, 0 restarts, no log errors,
-## HTTPS + cert + redirect per host, no Traefik 5xx, fail2ban log format. SINCE=30m for the log window.
+## HTTPS + cert + redirect per host, no Traefik 5xx, fail2ban log format. SINCE=30m for the logs.
 smoke:
 	bash scripts/smoke.sh
 
@@ -75,12 +77,17 @@ update: runner-token
 	docker compose up -d --remove-orphans
 	docker image prune -af
 
+## Another version of a product of your own, with a check and an automatic way back (docs/own-product.md)
+## make release NAME=app VERSION=1.4.0
+release:
+	@bash scripts/release.sh "$(NAME)" "$(VERSION)"
+
 ## Back up every compose volume, then push offsite (see scripts/backup.sh)
-## Run with sudo — needs /etc/eigenstack/restic.env. Services are stopped briefly.
+## Run with sudo — needs /etc/eigenstack/restic.env. Services with files are stopped briefly, PostgreSQL is not.
 backup:
 	bash scripts/backup.sh
 
-## Copy the live SQLite databases and push them offsite (hourly cron; stops nothing; run with sudo)
+## Copy the live SQLite and PostgreSQL databases and push them offsite (hourly cron; stops nothing; run with sudo)
 db-backup:
 	bash scripts/backup.sh db
 

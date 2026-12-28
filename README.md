@@ -25,7 +25,7 @@ Technically: one VPS with Docker Compose and Traefik v3. Every claim below was v
 | Backups | Nightly volume archives, always restarts services, archives verified, restic → offsite storage (encrypted, 7d/5w/6m); hourly online copies of the databases | `make restore-test` (monthly, automated) |
 | Alerting | Telegram on state change + healthchecks.io heartbeat (alerts when the host or cron is dead) | stopped n8n → alert → "resolved" |
 | Disk hygiene | Docker log rotation, logrotate for host logs, unused images pruned on update | `docker inspect`, `logrotate -d` |
-| Scripts | `init.sh`, `vault-admin.sh`, `backup.sh`, `host-audit.sh`, `smoke.sh`, `report.sh`, `health-alert.sh` tested with mocked `docker`/`restic`/`curl` in an isolated container; pinned shellcheck | CI on every PR: `make lint` + `make test` |
+| Scripts | `init.sh`, `vault-admin.sh`, `backup.sh`, `host-audit.sh`, `smoke.sh`, `release.sh`, `report.sh`, `health-alert.sh` tested with mocked `docker`/`restic`/`curl` in an isolated container; pinned shellcheck | CI on every PR: `make lint` + `make test` |
 | Whole stack | Install, users, backup, restore test, loss of everything and recovery, both with all services and with Vaultwarden alone; the upgrade from the last release and the way back, with real containers | CI on every PR that touches the stack: [`tests/stack.sh`](tests/stack.sh) |
 
 ```mermaid
@@ -75,7 +75,7 @@ Check the host against this baseline any time: `sudo make host-audit` (read-only
 
 ## Backup
 
-`scripts/backup.sh` (run as root, `sudo make backup`) discovers every named, non-external volume of the chosen services together with the services that mount it, stops those services, writes plain `backups/<volume>-<ts>.tar` per volume (no gzip, so restic can deduplicate), verifies each archive, **always** starts the services again (EXIT trap), prunes local archives >7 days, then pushes offsite via restic and pings healthchecks.io once the whole chain succeeded (`/fail` otherwise). A new service with a named volume is backed up automatically; opt a volume out with a label:
+`scripts/backup.sh` (run as root, `sudo make backup`) discovers every named, non-external volume of the chosen services together with the services that mount it, stops those services (a PostgreSQL server keeps running, `pg_basebackup` copies it), writes plain `backups/<volume>-<ts>.tar` per volume (no gzip, so restic can deduplicate), verifies each archive, **always** starts the services again (EXIT trap), prunes local archives >7 days, then pushes offsite via restic and pings healthchecks.io once the whole chain succeeded (`/fail` otherwise). A new service with a named volume is backed up automatically; opt a volume out with a label:
 
 ```yaml
 volumes:
@@ -92,7 +92,7 @@ SQLite with its online backup API, PostgreSQL with `pg_dump` inside its containe
 from the daily backup.
 
 PostgreSQL is recognised by the files in its volume and needs no setting. The superuser comes from `POSTGRES_USER` and `POSTGRES_PASSWORD` (or
-`…_FILE`) of the container, as in the official image. The copy fails, and reports it, if the server does not run or a table cannot be read.
+`…_FILE`) of the container, as in the official image. The hourly copy fails, and reports it, if the server does not run or a table cannot be read.
 
 The compose files of the main folder are in the backup too (`backups/compose/`), so [services of your own](#adding--removing-services) come back
 with `make recover`. Other files they need are not: a configuration file, an `env_file`, a folder to build an image from.
@@ -162,6 +162,8 @@ Then `make up && make smoke`. Backup, restore test, recovery, alerts, report and
 
 ## Adding & removing services
 
+A product of your own with API, worker, PostgreSQL and Redis has its own template and a command for releases: [docs/own-product.md](docs/own-product.md).
+
 1. Copy the template [docs/service-template.yml](docs/service-template.yml) to `compose.<name>.yml` and replace `<name>`, `<NAME>`,
    `<image>:<version>`, `<port>`. Without data of its own the service needs no `volumes`.
 2. Add `<NAME>_HOST=<name>.yourdomain.de` to `.env.example`, and the real value to `.env` on the server.
@@ -172,7 +174,7 @@ Then `make up && make smoke`. Backup, restore test, recovery, alerts, report and
 Security headers and TLS options apply to every router via the entrypoint; wildcard DNS needs no step; a named volume is backed up automatically.
 
 The two values only you can decide, and how to check them:
-- **Healthcheck:** `make smoke` fails a service that is not `healthy`. Built-in check? After `docker pull <image>:<version>`: `docker image inspect -f '{{json .Config.Healthcheck}}' <image>:<version>` (not `null` → you can drop the block). Which tool is in the image? `docker run --rm --entrypoint sh <image>:<version> -c 'command -v wget curl'`.
+- **Healthcheck:** `make smoke` fails a service that is not `healthy`, and warns about one without a healthcheck. Built-in check? After `docker pull <image>:<version>`: `docker image inspect -f '{{json .Config.Healthcheck}}' <image>:<version>` (not `null` → you can drop the block). Which tool is in the image? `docker run --rm --entrypoint sh <image>:<version> -c 'command -v wget curl'`.
 - **Memory:** start with 256m, check `docker stats` after a day of use, and set about 1.5× the peak.
 
 Removing: delete the file, its line in `docker-compose.yml` and the `<NAME>_HOST` lines, same PR flow; on the server `make up`. The data stays in the
@@ -213,7 +215,7 @@ ssh -L 8081:127.0.0.1:8081 <admin>@<server>     # then open http://localhost:808
 
 ## More Docs
 - `CLAUDE.md` — AI assistant rules; `docs/plan.md` — state and roadmap; `docs/decisions.md` — decisions.
-- Host guides: `docs/host-setup.md` (host baseline), `docs/fail2ban.md` (brute-force protection), `docs/dns.md` (records, Cloudflare, TLS), `docs/updating.md` (image updates and rollback), `docs/disaster-recovery.md` (new server from a backup), `docs/test-vm.md` (try it all in a local VM), `docs/users.md` (joining, leaving, 2FA, mail), `docs/handover.md` (accounts, another admin takes over), `docs/compliance.md` (GDPR notes and templates), [SECURITY.md](SECURITY.md) (reporting).
+- Host guides: `docs/host-setup.md` (host baseline), `docs/fail2ban.md` (brute-force protection), `docs/dns.md` (records, Cloudflare, TLS), `docs/updating.md` (image updates and rollback), `docs/own-product.md` (a product of your own), `docs/disaster-recovery.md` (new server from a backup), `docs/test-vm.md` (try it all in a local VM), `docs/users.md` (joining, leaving, 2FA, mail), `docs/handover.md` (accounts, another admin takes over), `docs/compliance.md` (GDPR notes and templates), [SECURITY.md](SECURITY.md) (reporting).
 
 ## License
 MIT — see [LICENSE](LICENSE).

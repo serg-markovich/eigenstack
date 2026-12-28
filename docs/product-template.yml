@@ -1,0 +1,140 @@
+# Template for a product of your own: API, worker, PostgreSQL and Redis. Guide: docs/own-product.md
+# Copy it to compose.<name>.yml in the main folder and replace <name>, <NAME>, <image>, <port>, <health path>, <worker command>.
+# `make verify` checks this file, `tests/stack.sh product` runs it with an example product.
+
+# Same block in every compose.*.yml: YAML anchors do not reach across files
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+x-hardening: &hardening
+  cap_drop: [ALL]
+  pids_limit: 512
+  security_opt:
+    - no-new-privileges:true
+x-check: &check
+  interval: 10s
+  timeout: 5s
+  retries: 3
+  start_period: 30s                      # longer if the API needs more time to start, for example for migrations
+  start_interval: 2s                     # Traefik routes only to healthy containers: quick checks = short restarts
+x-app-environment: &app-environment      # rename the variables to what your code reads
+  TZ: ${TZ}
+  DATABASE_URL: postgres://<name>:${<NAME>_DB_PASSWORD}@<name>-db:5432/<name>
+  REDIS_URL: redis://<name>-redis:6379/0
+
+networks:
+  eigen-<name>:                          # Traefik and the API
+    name: eigen-<name>
+  eigen-<name>-internal:                 # database and Redis: no Traefik, no internet
+    name: eigen-<name>-internal
+    internal: true
+
+volumes:                                 # backed up automatically
+  <name>-uploads:                        # only if the API stores files; without it the nightly backup does not stop the API
+  <name>-db-data:
+
+services:
+
+  traefik:
+    networks:
+      - eigen-<name>
+
+  # ---------------------------------------------------------------------------
+  # API — runs its database migrations itself when it starts
+  # ---------------------------------------------------------------------------
+  <name>:
+    <<: *hardening
+    image: <image>:${<NAME>_VERSION}     # `make release` changes the version in .env
+    container_name: eigenstack-<name>
+    init: true                           # without it many programs ignore the stop signal, and every stop takes 10 s
+    restart: unless-stopped
+    depends_on:
+      <name>-db: {condition: service_healthy}
+      <name>-redis: {condition: service_healthy}
+    networks:
+      - eigen-<name>
+      - eigen-<name>-internal
+    volumes:
+      - <name>-uploads:/uploads          # the folder must belong to the user of the image
+    environment: *app-environment
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=eigen-<name>"      # it has two networks, Traefik is only in this one
+      - "traefik.http.routers.<name>.rule=Host(`${<NAME>_HOST}`)"
+      - "traefik.http.routers.<name>.tls=true"
+      - "traefik.http.routers.<name>.tls.certresolver=le"
+      - "traefik.http.routers.<name>.entrypoints=websecure"
+      - "traefik.http.routers.<name>.service=<name>"
+      - "traefik.http.services.<name>.loadbalancer.server.port=<port>"
+      - "eigenstack.smoke-path=<health path>"      # `make smoke` asks for this page instead of /
+    logging: *default-logging
+    mem_limit: 256m                      # starting point; adjust after watching `docker stats`
+    healthcheck:
+      <<: *check
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:<port><health path>"]   # use a tool the image contains
+
+  # ---------------------------------------------------------------------------
+  # Worker — same image, other command
+  # ---------------------------------------------------------------------------
+  <name>-worker:
+    <<: *hardening
+    image: <image>:${<NAME>_VERSION}
+    container_name: eigenstack-<name>-worker
+    command: [<worker command>]          # "python", "worker.py"
+    init: true
+    restart: unless-stopped
+    depends_on:
+      <name>-db: {condition: service_healthy}
+      <name>-redis: {condition: service_healthy}
+    networks:
+      - eigen-<name>-internal            # no internet; add eigen-<name> if it sends mail or calls other APIs
+    environment: *app-environment
+    logging: *default-logging
+    mem_limit: 256m
+    # No healthcheck: `make smoke` then only knows that it runs (⚠️). If your code has a command that checks it, add it as above.
+
+  # ---------------------------------------------------------------------------
+  # Redis — queue and cache in memory: a restart of this container loses the waiting jobs.
+  # To keep them: `--appendonly yes` and a volume on /data
+  # ---------------------------------------------------------------------------
+  <name>-redis:
+    <<: *hardening
+    image: redis:8.12.2-alpine
+    container_name: eigenstack-<name>-redis
+    user: "999:1000"                     # redis in this image; without it the start needs capabilities
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    restart: unless-stopped
+    networks:
+      - eigen-<name>-internal
+    logging: *default-logging
+    mem_limit: 128m
+    healthcheck:
+      <<: *check
+      test: ["CMD", "redis-cli", "ping"]
+
+  # ---------------------------------------------------------------------------
+  # PostgreSQL — a new major version (18 → 19) needs a dump and restore, not only a new tag
+  # ---------------------------------------------------------------------------
+  <name>-db:
+    <<: *hardening
+    image: postgres:18.7-alpine
+    container_name: eigenstack-<name>-db
+    user: "70:70"                        # postgres in the alpine image; without it the start needs capabilities
+    tmpfs: [/run/postgresql]             # its socket; the folder in the image is not writable without capabilities
+    shm_size: 128m                       # Docker's 64 MB are too small for larger queries
+    stop_grace_period: 1m                # time to write everything to disk
+    restart: unless-stopped
+    networks:
+      - eigen-<name>-internal
+    volumes:
+      - <name>-db-data:/var/lib/postgresql
+    environment:
+      POSTGRES_USER: <name>
+      POSTGRES_PASSWORD: ${<NAME>_DB_PASSWORD}      # counts only at the first start
+    logging: *default-logging
+    mem_limit: 512m
+    healthcheck:
+      <<: *check
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "<name>"]
