@@ -86,9 +86,16 @@ volumes:
 
 Subcommands: `backup.sh [run|db|offsite|restore|test|recover]` (`make backup / db-backup / offsite / restore / restore-test / recover`).
 
-`backup.sh db` (hourly cron) copies every SQLite database of the running services with the online backup API into `backups/db/` and
-pushes it as a separate snapshot (tag `db`). Nothing stops. `make recover` puts the newest copy on top of the daily archive. Files outside
-the databases (Vaultwarden attachments, n8n binary data) come only from the daily backup.
+`backup.sh db` (hourly cron) copies the databases of the running services into `backups/db/` and pushes them as a separate snapshot (tag `db`):
+SQLite with its online backup API, PostgreSQL with `pg_dump` inside its container (every database, plus the roles). Nothing stops.
+`make recover` puts the newest copy on top of the daily archive. Files outside the databases (Vaultwarden attachments, n8n binary data) come only
+from the daily backup.
+
+PostgreSQL is recognised by the files in its volume and needs no setting. The superuser comes from `POSTGRES_USER` and `POSTGRES_PASSWORD` (or
+`…_FILE`) of the container, as in the official image. The copy fails, and reports it, if the server does not run or a table cannot be read.
+
+The compose files of the main folder are in the backup too (`backups/compose/`), so [services of your own](#adding--removing-services) come back
+with `make recover`. Other files they need are not: a configuration file, an `env_file`, a folder to build an image from.
 
 Cron (root: 03:00 backup, hourly databases, monthly restore test) — installed with the real repo path by [docs/host-setup.md §7](docs/host-setup.md#7-scheduled-jobs-root-cron).
 
@@ -123,7 +130,7 @@ Retention: 7 daily / 5 weekly / 6 monthly, applied here unless append-only is se
 `make recover` fills a **fresh** install with `.env` and all volumes from an offsite snapshot: [docs/disaster-recovery.md](docs/disaster-recovery.md).
 
 ## Monitoring (lightweight)
-- **Restore test** (`sudo make restore-test`, monthly root cron): restores the latest snapshot into temporary volumes, starts isolated copies of the services (no Traefik labels, no ports, internal network only; secrets from the restored `.env`), waits for health, runs SQLite `integrity_check` on every database, tears everything down and pings a third healthchecks.io check (`HEALTHCHECKS_RESTORE_URL` in `/etc/eigenstack/restic.env`; period 31 days, grace 2 days). Live services are never stopped.
+- **Restore test** (`sudo make restore-test`, monthly root cron): restores the latest snapshot into temporary volumes, starts isolated copies of the services with data and of what they depend on (no Traefik labels, no ports, internal network only; secrets from the restored `.env`), waits for health, runs SQLite `integrity_check` on every database, reads every PostgreSQL table with a dump, checks that the compose files in the snapshot are complete, tears everything down and pings a third healthchecks.io check (`HEALTHCHECKS_RESTORE_URL` in `/etc/eigenstack/restic.env`; period 31 days, grace 2 days). Live services are never stopped.
 - **Backup dead-man switch**: `backup.sh` pings healthchecks.io after the whole chain (`/fail` on error); a missing daily ping alerts too. `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` in `/etc/eigenstack/restic.env` (check: period 1 day, grace 2 h). `HEALTHCHECKS_DB_URL` (optional) does the same for the hourly database copy (period 1 h, grace 1 h).
 - **Health alerts + host heartbeat**: `scripts/health-alert.sh` (root cron every 10 min, log → `logs/alert.log`) checks Docker daemon, every compose service (missing / not running / unhealthy), disk >80%, memory >85% (available), TLS <14 days. Telegram fires only when the set of issues changes (plus a 24 h reminder and a "resolved" message). It pings `HEALTHCHECKS_URL` on **every** run (`/fail` on issues), so a dead host or dead cron also alerts via healthchecks.io.
   - Setup in `/etc/eigenstack/alert.env` (chmod 600): `TG_BOT_TOKEN`, `TG_CHAT_ID` (bot via @BotFather, chat id via `getUpdates`), `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` (a separate check: period 10 min, grace 20 min).
@@ -179,10 +186,11 @@ volume until `docker volume rm eigenstack_<volume>`.
 - **A break-in on the server can reach the backups.** The server holds the storage key and the restic password, so an attacker can
   read every backup, and delete them all if the key may delete. Use append-only storage with `RESTIC_APPEND_ONLY=1`:
   [docs/offsite-storage.md](docs/offsite-storage.md). Tested with a local append-only server, not yet with a storage provider.
-- **PostgreSQL and other database servers are not covered yet:** a service of your own that uses one gets the daily archive of its volume, but no hourly copy,
-  and `make restore-test` and `make report` do not notice damaged data in it. Make and test your own `pg_dump` until then.
-- **Your own compose files are not in the backup** (`compose.<name>.yml` that is not part of this repo, `docker-compose.override.yml`). Keep them in a git repository
-  of your own: `make recover` needs them back in the folder first.
+- **Other database servers than PostgreSQL** (MySQL, MariaDB, MongoDB) get only the daily archive of their volume: no hourly copy, and
+  `make restore-test` does not read their data.
+- **PostgreSQL finds damage only where it can see it.** Changed bytes inside a value go unnoticed without data checksums (on by default for databases
+  created with version 18 or newer, before that `POSTGRES_INITDB_ARGS=--data-checksums`). Damaged indexes are not checked.
+- **Only compose files in the main folder are in the backup,** not other files your own services need. Keep those in a git repository of your own.
 - **No mail by default:** set `SMTP_*` in `.env` for Vaultwarden invitations and n8n password resets.
 - **One server:** no failover. A dead host means downtime until you recover by hand.
 - **SSH is public**, protected by keys only and fail2ban. There is no VPN.

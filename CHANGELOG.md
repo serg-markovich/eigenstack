@@ -9,6 +9,10 @@ All notable changes to this project are documented in this file.
 - n8n Code nodes run in their own container `n8n-runner`, without access to the credentials, the database and the environment of n8n. Python works
   in Code nodes again (native Python, no imports). It may use up to 512 MB of RAM. `make update` adds the new secret `N8N_RUNNERS_AUTH_TOKEN` to
   `.env`; start the stack with `make`, not with `docker compose up -d`: [docs/updating.md §5](docs/updating.md#5-the-n8n-runner).
+- PostgreSQL in a service of your own: hourly copy with `pg_dump`, `make recover` loads it on top of the daily archive, and `make restore-test` reads
+  every table. It needs no setting: [README](README.md#backup).
+- Compose files of your own are in the backup, `make recover` brings them back and `make report` names them. Until the first `sudo make backup` after
+  the update, the restore test warns that the snapshot has none.
 - `EXECUTIONS_DATA_MAX_AGE` in `.env`: hours until finished n8n executions are deleted (default 336 = 14 days, as before).
 
 ### Changed
@@ -17,6 +21,8 @@ All notable changes to this project are documented in this file.
 - `make up`, `make down`, `make restart` and `make update` also remove containers of the stack that are no longer in the compose files. Volumes stay.
 
 ### Fixed
+- `make restore-test` also starts what the services with data depend on, for example Redis. Without it such a service never became healthy.
+- `make report` says that the databases could be read only if the restore test did read them (SQLite and PostgreSQL).
 - `health-alert.sh` checks the certificates of the services that run, not every `*_HOST` in `.env`: `SMTP_HOST` caused a false alert if the mail
   server does not answer on port 443.
 

@@ -19,7 +19,7 @@ Infra only: YAML, Makefile, shell scripts. Technology only: nothing about client
 - New install: `make init DOMAIN=…` · invite Vaultwarden users: `make vault-admin-on` / `make vault-admin-off`
 - Backups: `sudo make backup` · `sudo make db-backup` · `sudo make restore-test` · `make offsite` / `make restore` · fresh install only: `sudo make recover` (all via `scripts/backup.sh`)
 - Test VM (local, no live stack): `tests/vm.sh`, guide `docs/test-vm.md`
-- Real stack, only in the VM or CI: `EIGEN_STACK_TEST=1 tests/stack.sh [full|single|upgrade]` (deletes the stack of its machine)
+- Real stack, only in the VM or CI: `EIGEN_STACK_TEST=1 tests/stack.sh [full|single|product|upgrade]` (deletes the stack of its machine)
 - Report in plain German for a non-technical owner: `sudo make report` (read-only)
 - Host: `sudo make host-audit` (read-only) · `bash scripts/health-alert.sh`
 

@@ -2,14 +2,14 @@
 # Backups: compose volumes -> backups/*.tar -> restic offsite storage, plus restore tests and recovery.
 #
 #   backup.sh [run]   stop volume owners, archive every volume, restart, prune, offsite, ping
-#   backup.sh db      copy the SQLite databases of the RUNNING services and push them offsite (hourly cron):
-#                     nothing is stopped; `recover` puts the newest copy on top of the daily archive
-#   backup.sh offsite push backups/ + .env to restic and apply retention
+#   backup.sh db      copy the SQLite and PostgreSQL databases of the RUNNING services and push them offsite (hourly
+#                     cron): nothing is stopped; `recover` puts the newest copy on top of the daily archive
+#   backup.sh offsite push backups/ (with a copy of the compose files) + .env to restic and apply retention
 #   backup.sh restore unpack the latest snapshot into restore-test/ (never touches live volumes)
 #   backup.sh test    restore the latest snapshot into isolated throw-away containers,
-#                     check health + SQLite integrity, tear down, ping HEALTHCHECKS_RESTORE_URL
+#                     check health, SQLite integrity and every PostgreSQL table, tear down, ping HEALTHCHECKS_RESTORE_URL
 #   backup.sh recover [snapshot-id]
-#                     fill a FRESH install (.env + live volumes) from a snapshot, default `latest`;
+#                     fill a FRESH install (.env, own compose files, live volumes) from a snapshot, default `latest`;
 #                     refuses if .env exists, the stack runs or a volume has data.
 #                     DB_SNAPSHOT=<id> picks the database copy; without it only `latest` uses one
 #
@@ -35,7 +35,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="${RESTIC_ENV:-/etc/eigenstack/restic.env}"
 BACKUP_DIR="$ROOT/backups"
-DB_DIR="$BACKUP_DIR/db"
+DB_DIR="$BACKUP_DIR/db"            # <volume-key>/ holds SQLite files, <volume-key>.pg/ the dumps of a PostgreSQL server
+COMPOSE_DIR="$BACKUP_DIR/compose"
+COMPOSE_NAME='(compose\.[A-Za-z0-9_-]+|docker-compose(\.override)?)\.ya?ml'   # compose files in the main folder
 KEEP_DAYS=7
 ARCHIVE_RE='-[0-9]{8}-[0-9]{6}\.tar'   # <volume-key>-<ts>.tar
 
@@ -160,9 +162,27 @@ cmd_run() {
     log "backup OK"
 }
 
+# --- compose files -----------------------------------------------------------
+# Copies all compose files of the main folder, so that `recover` can bring back those that are not part of this repo.
+# Explicit `|| return`: set -e is off when the caller uses `||`
+save_compose_files() {
+    local f name chosen
+    rm -rf "$COMPOSE_DIR" && mkdir -p "$BACKUP_DIR" && mkdir -m 700 "$COMPOSE_DIR" || return
+    for f in "$ROOT"/*; do
+        name=$(basename "$f")
+        [[ "$name" =~ ^${COMPOSE_NAME}$ ]] && [ -f "$f" ] || continue
+        cp "$f" "$COMPOSE_DIR/$name" || return
+    done
+    chosen=$(sed -n 's/^COMPOSE_FILE=//p' "$ROOT/.env" 2>/dev/null | tail -1 | tr -d "\"'[:space:]" || true)
+    for name in ${chosen//:/ }; do
+        [ -f "$COMPOSE_DIR/${name#./}" ] || log "WARN: compose file is not in the backup, recover will stop without it: $name"
+    done
+}
+
 # --- offsite -----------------------------------------------------------------
 # `&&`, not two lines: callers may use `restic_push || …`, which turns off set -e inside the function
 restic_push() {
+    save_compose_files || return
     restic backup --exclude "$DB_DIR" "$BACKUP_DIR" "$ROOT/.env" || return
     if [ "${RESTIC_APPEND_ONLY:-}" = 1 ]; then
         log "append-only storage: old snapshots are pruned from another machine"
@@ -210,6 +230,50 @@ for base, _, files in os.walk(src):
 ' "$1" "$2"
 }
 
+# PostgreSQL files cannot be copied while the server runs: its own tools read the data, inside its container.
+PG_PROJECT=()   # arguments of `docker compose` for the project the server runs in; empty = the live stack
+has_postgres() { [ -n "$(find "$1" -path '*/global/pg_control' -print -quit 2>/dev/null)" ]; }   # <volume directory>
+
+# pg <service> <shell script> [args]: runs in that container as the superuser of the server; stdin is passed on
+pg() {
+    # shellcheck disable=SC2016  # expands in the container, so no password passes through this script
+    docker compose "${PG_PROJECT[@]}" exec -T "$1" sh -euc '
+        PGUSER="${POSTGRES_USER:-$(cat "${POSTGRES_USER_FILE:-/dev/null}")}"
+        PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "${POSTGRES_PASSWORD_FILE:-/dev/null}")}"
+        export PGUSER="${PGUSER:-postgres}" PGPASSWORD
+        '"$2" sh "${@:3}"
+}
+
+# find_postgres <svc1,svc2>: which of the services that mount the volume is the server; waits until it answers
+find_postgres() {
+    local s
+    for _ in $(seq "${PG_TRIES:-15}"); do
+        for s in ${1//,/ }; do
+            if pg "$s" 'command -v pg_dump >/dev/null && pg_isready -q' </dev/null >/dev/null 2>&1; then echo "$s"; return; fi
+        done
+        sleep 2
+    done
+    log "no running PostgreSQL in: $1" >&2
+    return 1
+}
+
+# copy_postgres <svc1,svc2> <target dir>: roles and one dump per database; prints how many databases.
+# -Z0: restic compresses, and finds the unchanged parts only in uncompressed dumps
+copy_postgres() {
+    local svc list oid name n=0
+    svc=$(find_postgres "$1") || return
+    mkdir -p "$2" || return
+    echo "$svc" >"$2/service"
+    pg "$svc" 'pg_dumpall --globals-only' </dev/null >"$2/globals.sql" || return
+    list=$(pg "$svc" 'psql -XAt -F " " -d template1 -c "select oid, datname from pg_database where datallowconn and not datistemplate order by oid"' </dev/null) || return
+    while read -r oid name; do
+        # shellcheck disable=SC2016  # $1 is the name of the database, in the container
+        pg "$svc" 'PGDATABASE="$1" pg_dump -Fc -Z0' "$name" </dev/null >"$2/$oid-${name//[^A-Za-z0-9_-]/_}.dump" || return
+        n=$((n + 1))
+    done <<<"$list"
+    echo "$n"
+}
+
 DB_WORK=""
 db_exit() {
     local rc=$?
@@ -230,14 +294,19 @@ cmd_db() {
     trap db_exit EXIT
 
     DB_WORK="$(mktemp -d "$BACKUP_DIR/.db-XXXXXX")"
-    local config key vol dir found n=0
+    local config key vol owners dir found n=0
     config=$(docker compose config --format json)
-    while read -r key vol _; do
+    while read -r key vol owners; do
         dir=$(docker volume inspect -f '{{.Mountpoint}}' "$vol")
+        if has_postgres "$dir"; then
+            found=$(copy_postgres "$owners" "$DB_WORK/$key.pg") || die "cannot copy the PostgreSQL databases of volume $vol"
+            n=$((n + found))
+            continue
+        fi
         found=$(copy_databases "$dir" "$DB_WORK/$key") || die "cannot copy the databases of volume $vol"
         [ -z "$found" ] || n=$((n + $(wc -l <<<"$found")))
     done < <(discover <<<"$config")
-    [ "$n" -gt 0 ] || die "no SQLite database found"
+    [ "$n" -gt 0 ] || die "no SQLite or PostgreSQL database found"
 
     # same path every time: restic then compares with the previous copy
     rm -rf "$DB_DIR"
@@ -267,26 +336,44 @@ newest_archive() {
 
 # --- restore test ------------------------------------------------------------
 # Builds a standalone compose file from the config (restored .env) for the services that own
-# backed-up volumes: no labels (not routed by Traefik), no ports, no container_name, only an
-# internal network, restart off, only named volumes (fresh copies owned by the test project).
-# args: project  owner-services(csv)  volume-keys(csv); stdin: compose config JSON
+# backed-up volumes and for everything they depend on: no labels (not routed by Traefik), no ports, no container_name,
+# only an internal network, restart off, only named volumes (fresh copies owned by the test project).
+# args: project  owner-services(csv)  volume-keys(csv)  [name of an existing volume]; stdin: compose config JSON
+# With the fourth argument: only the one service, without its dependencies, on that volume (for `recover`).
 build_test_config() {
     python3 -I -c '
 import json, sys
-project, owners, keys = sys.argv[1], sys.argv[2].split(","), set(sys.argv[3].split(","))
+project, names, keys = sys.argv[1], sys.argv[2].split(","), set(sys.argv[3].split(","))
+existing = sys.argv[4] if len(sys.argv) > 4 else None
 cfg = json.load(sys.stdin)
+volume = {"external": True, "name": existing} if existing else {}
 out = {"name": project, "services": {}, "networks": {"rt": {"internal": True}},
-       "volumes": {k: {} for k in sorted(keys)}}
-for name in owners:
+       "volumes": {k: volume for k in sorted(keys)}}
+for name in names:   # grows while it runs
     svc = dict(cfg["services"][name])
-    for drop in ("container_name", "ports", "expose", "labels", "depends_on", "links", "networks", "restart"):
+    needs = {} if existing else {k: v for k, v in (svc.get("depends_on") or {}).items() if k in cfg["services"]}
+    for drop in ("container_name", "ports", "expose", "labels", "depends_on", "links", "networks", "restart", "profiles"):
         svc.pop(drop, None)
+    if needs:
+        svc["depends_on"] = needs
+        names += [n for n in needs if n not in names]
     svc["networks"] = {"rt": None}
     svc["restart"] = "no"
     svc["volumes"] = [m for m in svc.get("volumes") or [] if m.get("type") == "volume" and m.get("source") in keys]
     out["services"][name] = svc
 json.dump(out, sys.stdout)
 ' "$@"
+}
+
+# stdin: a file of build_test_config; the services that must keep running: all but one-time jobs others wait for
+long_running() {
+    python3 -I -c '
+import json, sys
+services = json.load(sys.stdin)["services"]
+jobs = {n for s in services.values() for n, d in (s.get("depends_on") or {}).items()
+        if d.get("condition") == "service_completed_successfully"}
+print(*sorted(set(services) - jobs), sep="\n")
+'
 }
 
 # args: directory with extracted volume contents; prints one line per SQLite db, exit 1 on corruption
@@ -356,10 +443,10 @@ cmd_test() {
     [ -r "$snap_env" ] || die "snapshot has no .env (needed for N8N_ENCRYPTION_KEY etc.)"
 
     # restored .env = the secrets and the choice of services (COMPOSE_FILE) as they were at backup time
-    local -a keys=() owners=()
+    local -a keys=() key_owners=() owners=()
     local key vol own s
     while read -r key vol own; do
-        keys+=("$key")
+        keys+=("$key"); key_owners+=("$own")
         [ "$own" = "-" ] && continue
         for s in ${own//,/ }; do
             [[ " ${owners[*]:-} " == *" $s "* ]] || owners+=("$s")
@@ -368,17 +455,27 @@ cmd_test() {
     [ "${#keys[@]}" -gt 0 ] || die "no named volumes found in the compose files"
     [ "${#owners[@]}" -gt 0 ] || die "no services use the backed-up volumes"
 
+    # this test uses the compose files of this folder (after an update: the new images on the old data), `recover` those of the backup
+    if [ -d "$snap_backups/compose" ]; then
+        (cd "$snap_backups/compose" && docker compose --env-file "$snap_env" config --quiet) \
+            || die "the compose files in the snapshot are not complete, recover would stop (does one need another file of this folder?)"
+    else log "WARN: the snapshot has no compose files yet; run a new backup"; fi
+
     local keys_csv owners_csv
     keys_csv=$(IFS=,; echo "${keys[*]}")
     owners_csv=$(IFS=,; echo "${owners[*]}")
     docker compose --env-file "$snap_env" config --format json \
         | build_test_config "$TEST_PROJECT" "$owners_csv" "$keys_csv" >"$TEST_FILE"
 
-    log "creating isolated copies: services ${owners[*]}"
+    local -a services
+    mapfile -t services < <(long_running <"$TEST_FILE")
+    log "creating isolated copies: services ${services[*]}"
     docker compose -p "$TEST_PROJECT" -f "$TEST_FILE" up --no-start >/dev/null
 
-    local latest
-    for key in "${keys[@]}"; do
+    local latest checked i databases=0
+    local -a postgres=()   # one entry per volume with a PostgreSQL server: the services that mount it
+    for i in "${!keys[@]}"; do
+        key="${keys[$i]}"
         latest=$(newest_archive "$snap_backups" "$key")
         [ -n "$latest" ] || die "no archive for volume '$key' in the latest snapshot"
         log "restoring $(basename "$latest") -> ${TEST_PROJECT}_${key}"
@@ -386,7 +483,9 @@ cmd_test() {
             tar xf "/in/$(basename "$latest")" -C /data
         mkdir -p "$TEST_WORK/x/$key"
         tar xf "$latest" -C "$TEST_WORK/x/$key"
-        sqlite_check "$TEST_WORK/x/$key" || die "SQLite integrity check failed for '$key'"
+        checked=$(sqlite_check "$TEST_WORK/x/$key") || { echo "$checked"; die "SQLite integrity check failed for '$key'"; }
+        [ -z "$checked" ] || { echo "$checked"; databases=$((databases + $(wc -l <<<"$checked"))); }
+        ! has_postgres "$TEST_WORK/x/$key" || postgres+=("${key_owners[$i]}")
     done
 
     log "starting isolated copies (waiting for health)"
@@ -394,10 +493,19 @@ cmd_test() {
     sleep "${TEST_SETTLE:-10}"   # services without a healthcheck only count as "running": catch crash loops
     local running
     running=$(docker compose -p "$TEST_PROJECT" -f "$TEST_FILE" ps --status running -q | wc -l)
-    [ "$running" -eq "${#owners[@]}" ] || die "only $running of ${#owners[@]} test containers are running"
+    [ "$running" -eq "${#services[@]}" ] || die "only $running of ${#services[@]} test containers are running"
+
+    PG_PROJECT=(-p "$TEST_PROJECT" -f "$TEST_FILE")
+    for own in "${postgres[@]}"; do
+        s=$(find_postgres "$own") || die "PostgreSQL does not answer"
+        # a dump reads every row of every table and fails on a damaged one
+        pg "$s" 'pg_dumpall >/dev/null' </dev/null || die "PostgreSQL in '$s' has data that cannot be read"
+        log "PostgreSQL in $s: every table is readable"
+        databases=$((databases + 1))
+    done
 
     ping_hc "${HEALTHCHECKS_RESTORE_URL:-}" ""
-    log "restore test OK (${keys[*]})"
+    log "restore test OK (${keys[*]}), databases checked: $databases"   # report.sh reads this line
 }
 
 # --- recover -----------------------------------------------------------------
@@ -428,7 +536,7 @@ find_snapshot() {
     if [ "$1" = latest ]; then restic snapshots --json; else restic snapshots --json "$1"; fi | snapshot_info "$2"
 }
 
-RECOVER_KEYS=() RECOVER_VOLS=() RECOVER_FILLED=() RECOVER_WORK="" RECOVER_DONE=""
+RECOVER_KEYS=() RECOVER_VOLS=() RECOVER_OWNERS=() RECOVER_FILLED=() RECOVER_PLACED=() RECOVER_WORK="" RECOVER_DONE=""
 # dies if the volume exists and is in use or has data
 recover_check_volume() {
     local vol="$1" existing running content
@@ -440,18 +548,18 @@ recover_check_volume() {
     [ -z "$content" ] || die "refusing: volume $vol is not empty"
 }
 
-# recover_check <env-file>: sets RECOVER_KEYS/RECOVER_VOLS, dies unless this is a fresh install. Changes nothing.
+# recover_check <env-file>: sets RECOVER_KEYS/RECOVER_VOLS/RECOVER_OWNERS, dies unless this is a fresh install. Changes nothing.
 recover_check() {
-    local key vol running
+    local key vol owners running
     if [ -e "$ROOT/.env" ] || [ -L "$ROOT/.env" ]; then
         die "refusing: $ROOT/.env exists — recover only fills a fresh install"
     fi
     running=$(docker compose --env-file "$1" ps -q)
     [ -z "$running" ] || die "refusing: containers of this stack are running (see: docker compose ls)"
 
-    RECOVER_KEYS=() RECOVER_VOLS=()
-    while read -r key vol _; do
-        RECOVER_KEYS+=("$key"); RECOVER_VOLS+=("$vol")
+    RECOVER_KEYS=() RECOVER_VOLS=() RECOVER_OWNERS=()
+    while read -r key vol owners; do
+        RECOVER_KEYS+=("$key"); RECOVER_VOLS+=("$vol"); RECOVER_OWNERS+=("$owners")
     done < <(docker compose --env-file "$1" config --format json | discover)
     [ "${#RECOVER_KEYS[@]}" -gt 0 ] || die "no named volumes found in the compose files"
 
@@ -461,8 +569,10 @@ recover_check() {
 recover_exit() {
     local rc=$?
     set +e
+    [ "${#PG_PROJECT[@]}" -gt 0 ] && docker compose "${PG_PROJECT[@]}" down -v >/dev/null 2>&1
     [ -n "$RECOVER_WORK" ] && rm -rf "$RECOVER_WORK"
     [ -n "$RECOVER_DONE" ] && return   # not $rc: it is 0 after SIGTERM or a lost SSH session (SIGHUP)
+    [ "${#RECOVER_PLACED[@]}" -gt 0 ] && (cd "$ROOT" && rm -f "${RECOVER_PLACED[@]}")
     if [ "${#RECOVER_FILLED[@]}" -eq 0 ]; then
         log "recover FAILED (exit $rc): this run changed neither .env nor any volume"
     else
@@ -470,6 +580,66 @@ recover_exit() {
         log "These volumes were empty before and now hold restored, maybe partial data: ${RECOVER_FILLED[*]}"
         log "To try again, remove them by hand first: docker volume rm ${RECOVER_FILLED[*]}"
     fi
+}
+
+# place_compose_files <dir in the snapshot>: puts back the compose files that are missing here, never overwrites one
+place_compose_files() {
+    local f name
+    [ -d "$1" ] || { log "no compose files in this snapshot (made by an older version)"; return 0; }
+    for f in "$1"/*; do
+        name=$(basename "$f")
+        [ ! -L "$1" ] && [ ! -L "$f" ] && [ -f "$f" ] && [[ "$name" =~ ^${COMPOSE_NAME}$ ]] || die "unsafe compose file in the snapshot: $name"
+        if [ -e "$ROOT/$name" ] || [ -L "$ROOT/$name" ]; then
+            cmp -s "$f" "$ROOT/$name" || log "WARN: $name differs from the one in the backup; the one in this folder is used"
+            continue
+        fi
+        RECOVER_PLACED+=("$name")
+        install -m 644 "$f" "$ROOT/$name"
+        chown --reference="$ROOT" "$ROOT/$name"
+        log "own compose file from the backup: $name (look through it before 'make up')"
+    done
+}
+
+# postgres_dumps <index in RECOVER_KEYS>: folder with the dumps to put on top of that volume, empty if there is none
+postgres_dumps() {
+    local dir="$RECOVER_DB/${RECOVER_KEYS[$1]}.pg"
+    [ -z "$RECOVER_DB" ] || [ ! -d "$dir" ] || echo "$dir"
+}
+
+# check_postgres_dumps <index> <compose config JSON>: reads every dump to its end, changes nothing
+check_postgres_dumps() {
+    local dir svc image f
+    dir=$(postgres_dumps "$1")
+    [ -n "$dir" ] || return 0
+    [ -s "$dir/service" ] && [ -s "$dir/globals.sql" ] || die "the PostgreSQL copy of '${RECOVER_KEYS[$1]}' is not complete"
+    svc=$(cat "$dir/service")
+    [[ ",${RECOVER_OWNERS[$1]}," == *",$svc,"* ]] || die "the PostgreSQL copy is from service '$svc', which does not use volume '${RECOVER_KEYS[$1]}'"
+    image=$(python3 -I -c 'import json, sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$svc" <<<"$2")
+    for f in "$dir"/*.dump; do
+        log "checking $(basename "$f")"
+        docker run --rm -i --network none --entrypoint pg_restore "$image" -f /dev/null <"$f" || die "$(basename "$f") is damaged"
+    done
+}
+
+# load_postgres_dumps <index> <compose config JSON>: starts only the database server, on the restored volume and without a
+# way to it from outside, and replaces its databases by the newer dumps
+load_postgres_dumps() {
+    local dir svc f
+    dir=$(postgres_dumps "$1")
+    [ -n "$dir" ] || return 0
+    log "putting the newer PostgreSQL databases on top"
+    svc=$(cat "$dir/service")
+    build_test_config eigenstack-recover "$svc" "${RECOVER_KEYS[$1]}" "${RECOVER_VOLS[$1]}" <<<"$2" >"$RECOVER_WORK/postgres.json"
+    PG_PROJECT=(-p eigenstack-recover -f "$RECOVER_WORK/postgres.json")
+    docker compose "${PG_PROJECT[@]}" up -d --wait --wait-timeout 180
+    find_postgres "$svc" >/dev/null || die "PostgreSQL does not start on the restored volume"
+    # most roles exist already; the file sets their passwords and rights anyway. A role that is really missing fails below
+    pg "$svc" 'psql -Xq -d template1 2>&1 >/dev/null' <"$dir/globals.sql" | { grep -v 'already exists' || true; }
+    for f in "$dir"/*.dump; do
+        pg "$svc" 'pg_restore --exit-on-error --clean --if-exists --create -d template1' <"$f" || die "cannot load $(basename "$f")"
+    done
+    docker compose "${PG_PROJECT[@]}" down -v
+    PG_PROJECT=()
 }
 
 # recover_databases <time> <root> <host> <latest|id>  (of the daily snapshot): downloads the database copy to put on top of the archives.
@@ -534,7 +704,7 @@ cmd_recover() {
     [ "$(realpath "$snap_backups")" = "$(realpath "$RECOVER_WORK")/snap${snap[2]}/backups" ] \
         || die "unsafe path in the snapshot: ${snap[2]}"
     # COMPOSE_FILE can point to any stack, even a remote one. A choice among the compose files of this folder is normal.
-    local compose_vars own_file='(compose\.[a-z0-9-]+|docker-compose(\.override)?)\.yml'
+    local compose_vars own_file="$COMPOSE_NAME"
     compose_vars=$(grep -aE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_[A-Z_]+' "$snap_env" \
         | grep -avE "^COMPOSE_FILE=$own_file(:$own_file)*[[:space:]]*\$" \
         | grep -aoE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_[A-Z_]+' | tr -s '[:space:]' ' ' || true)
@@ -542,9 +712,10 @@ cmd_recover() {
 
     recover_databases "${snap[1]}" "${snap[2]}" "${snap[3]}" "$want"
 
+    place_compose_files "$snap_backups/compose"
     recover_check "$snap_env"   # the restored .env may change volume names, and the download took time
 
-    local i f key
+    local i f key config
     local -a archives=()
     for key in "${RECOVER_KEYS[@]}"; do
         f=$(newest_archive "$snap_backups" "$key")
@@ -564,10 +735,12 @@ cmd_recover() {
         [[ " ${RECOVER_KEYS[*]} " == *" $key "* ]] || log "WARN: not restored, no such volume in the chosen compose files: $(basename "$f")"
     done
 
+    config=$(docker compose --env-file "$snap_env" config --format json)
+    for i in "${!RECOVER_KEYS[@]}"; do check_postgres_dumps "$i" "$config"; done
+
     recover_check "$snap_env"   # verifying took time as well
     local project
-    project=$(docker compose --env-file "$snap_env" config --format json \
-        | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["name"])')
+    project=$(python3 -I -c 'import json, sys; print(json.load(sys.stdin)["name"])' <<<"$config")
     for i in "${!RECOVER_KEYS[@]}"; do
         log "restoring $(basename "${archives[$i]}") -> volume ${RECOVER_VOLS[$i]}"
         recover_check_volume "${RECOVER_VOLS[$i]}"   # filling the previous one took time
@@ -577,6 +750,7 @@ cmd_recover() {
         RECOVER_FILLED+=("${RECOVER_VOLS[$i]}")
         docker run --rm -v "${RECOVER_VOLS[$i]}":/data -v "$snap_backups":/in:ro alpine:3 \
             tar xf "/in/$(basename "${archives[$i]}")" -C /data
+        load_postgres_dumps "$i" "$config"
         [ -n "$RECOVER_DB" ] && [ -d "$RECOVER_DB/${RECOVER_KEYS[$i]}" ] || continue
         log "putting the newer databases on top"
         # `cat >` keeps owner and mode of the file from the archive; an old -wal must not be replayed into the new file

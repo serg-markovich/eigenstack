@@ -29,6 +29,17 @@ EOF
 args=" $* "
 arg_after() { local prev="" a; for a in "${@:2}"; do [ "$prev" = "$1" ] && echo "$a"; prev="$a"; done; }
 case "$args" in
+  # PostgreSQL tools in a container; only "db" is a server
+  *" exec -T db "*pg_isready*) exit "${PG_DOWN:-0}" ;;
+  *" exec -T "*pg_isready*) exit 1 ;;
+  *" exec "*--globals-only*) echo "CREATE ROLE app;" ;;
+  *" exec "*datname*) printf "%s\n" "5 postgres" "16384 my app" ;;
+  *" exec "*"pg_dump -Fc"*) [ "${!#}" != "${PG_BAD:-}" ] || exit 1; echo "dump of ${!#}" ;;
+  *" exec "*"pg_dumpall >"*) exit "${PG_DAMAGED:-0}" ;;
+  *" exec "*"psql -Xq"*) cat >/dev/null; echo "ERROR:  role \"app\" already exists" ;;
+  *" exec "*pg_restore*) cat >>"$T/loaded"; exit "${PG_LOAD_RC:-0}" ;;
+  *" --entrypoint pg_restore "*) cat >/dev/null; exit "${PG_DUMP_RC:-0}" ;;
+  *" config --quiet "*) exit "${CONFIG_RC:-0}" ;;
   *" config --format json "*) cat "$T/cfg.json" ;;
   *" run --rm "*" tar cf "*)
     [ "${DOCKER_RUN_RC:-0}" = 0 ] || exit "$DOCKER_RUN_RC"
@@ -79,10 +90,19 @@ case "$1" in
       python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"create table t(x)\"); c.commit()" "$d/db.sqlite"
       [ -z "${DB_CORRUPT:-}" ] || printf "SQLite format 3\000garbage" >"$d/db.sqlite"
       [ -z "${DB_LINK:-}" ] || ln -s /etc/passwd "$d/link"
+      if [ -n "${DB_PG:-}" ]; then
+        d="${d%/*}/pg-data.pg"; mkdir "$d"; echo "$DB_PG" >"$d/service"; echo "CREATE ROLE app;" >"$d/globals.sql"
+        echo one >"$d/5-postgres.dump"; echo two >"$d/16384-my_app.dump"
+      fi
       exit 0
     fi
     snap="$target${SNAP_ROOT:-$R}"; mkdir -p "$snap/backups" "$T/v"; echo "N8N_ENCRYPTION_KEY=test" >"$snap/.env"
-    for k in n8n-data vaultwarden-data; do
+    if [ -n "${OWN_FILES:-}" ]; then
+      mkdir "$snap/backups/compose"
+      for f in $OWN_FILES; do echo "from the backup" >"$snap/backups/compose/$f"; done
+      [ -z "${OWN_LINK:-}" ] || ln -s /etc/passwd "$snap/backups/compose/compose.link.yml"
+    fi
+    for k in n8n-data vaultwarden-data ${WITH_PG:+pg-data}; do
       for ts in 20261201-030000 20261208-030000; do
         rm -rf "$T/v/$k"; mkdir -p "$T/v/$k"
         python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"create table t(x)\"); c.commit()" "$T/v/$k/db.sqlite"
@@ -90,6 +110,7 @@ case "$1" in
         if [ "$ts" = 20261201-030000 ] || [ "$k" = "${CORRUPT:-}" ]; then
           printf "SQLite format 3\000garbage" >"$T/v/$k/db.sqlite"
         fi
+        if [ "$k" = pg-data ]; then rm "$T/v/$k/db.sqlite"; mkdir -p "$T/v/$k/18/global"; echo x >"$T/v/$k/18/global/pg_control"; fi
         if [ -n "${FIFO:-}" ]; then mkfifo "$T/v/$k/pipe"; fi
         tar cf "$snap/backups/$k-$ts.tar" -C "$T/v/$k" .
         if [ "$k" = "${CORRUPT_TAR:-}" ]; then truncate -s "${TAR_SIZE:-700}" "$snap/backups/$k-$ts.tar"; fi
@@ -108,6 +129,38 @@ case "$1" in
     if [ -n "${COMPOSE_LINE:-}" ]; then echo "$COMPOSE_LINE" >>"$snap/.env"; fi ;;
 esac'
     mock curl
+}
+
+# a product next to the two services: db is a PostgreSQL server; "backup" mounts its volume too, but is none, and it needs a
+# one-time job, which needs redis; nothing needs "other"
+with_postgres() {
+    export WITH_PG=1 PG_TRIES=1
+    python3 - "$T/cfg.json" <<'EOF'
+import json, sys
+c = json.load(open(sys.argv[1]))
+pg = [{"type": "volume", "source": "pg-data", "target": "/var/lib/postgresql"}]
+c["services"]["db"] = {"image": "postgres:18", "volumes": pg}
+c["services"]["backup"] = {"image": "tool:1", "volumes": pg, "profiles": ["x"], "depends_on": {
+    "job": {"condition": "service_completed_successfully"}, "db": {"condition": "service_healthy"}}}
+c["services"]["job"] = {"image": "tool:1", "container_name": "job", "depends_on": {"redis": {"condition": "service_started"}}}
+c["services"]["redis"] = {"image": "redis:8", "ports": ["6379:6379"]}
+c["services"]["other"] = {"image": "other:1"}
+c["volumes"]["pg-data"] = {}
+json.dump(c, open(sys.argv[1], "w"))
+EOF
+}
+
+case_run_compose_files() {
+    setup
+    echo mine >"$R/compose.app.yml"; echo base >"$R/docker-compose.yml"; echo no >"$R/notes.yml"
+    mkdir -p "$R/backups/compose"; touch "$R/backups/compose/compose.gone.yml"
+    echo "COMPOSE_FILE='docker-compose.yml:./compose.app.yml:/srv/other.yml'" >"$R/.env"
+    local rc=0; bash "$R/scripts/backup.sh" >"$T/out" 2>&1 || rc=$?
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "exactly the compose files" [ "$(cd "$R/backups/compose" && echo *)" = "compose.app.yml docker-compose.yml" ]
+    expect "content" [ "$(cat "$R/backups/compose/compose.app.yml")" = mine ]
+    expect "a file from elsewhere is reported" has "$T/out" 'WARN: compose file is not in the backup.*: /srv/other.yml$'
+    expect "only that one" [ "$(grep -c 'not in the backup' "$T/out")" -eq 1 ]
 }
 
 case_run_ok() {
@@ -230,6 +283,25 @@ case_db_fails() {
     expect "work dir removed" [ -z "$(find "$R/backups" -name '.db-*')" ]
 }
 
+case_db_postgres() {
+    setup; live_volumes; with_postgres
+    mkdir -p "$T/live/eigenstack_pg-data/18/docker/global"; touch "$T/live/eigenstack_pg-data/18/docker/global/pg_control"
+    local rc=0; bash "$R/scripts/backup.sh" db >"$T/out" 2>&1 || rc=$?
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "two SQLite, two PostgreSQL" has "$T/out" 'database copy OK \(4\)'
+    expect "files" [ "$(cd "$R/backups/db/pg-data.pg" && echo *)" = "16384-my_app.dump 5-postgres.dump globals.sql service" ]
+    expect "each database by its real name" [ "$(cat "$R/backups/db/pg-data.pg/16384-my_app.dump")" = "dump of my app" ]
+    expect "knows which service is the server" [ "$(cat "$R/backups/db/pg-data.pg/service")" = db ]
+    expect "nothing stopped" has_not "$CALLS" 'compose (stop|start)'
+    : >"$CALLS"; rc=0; PG_BAD="my app" bash "$R/scripts/backup.sh" db >"$T/out" 2>&1 || rc=$?
+    expect "unreadable table: exit" [ "$rc" -ne 0 ]
+    expect "unreadable table: named" has "$T/out" 'cannot copy the PostgreSQL databases of volume eigenstack_pg-data'
+    expect "unreadable table: no upload" has_not "$CALLS" '^restic backup'
+    rc=0; PG_DOWN=1 bash "$R/scripts/backup.sh" db >"$T/out" 2>&1 || rc=$?
+    expect "server down: exit" [ "$rc" -ne 0 ]
+    expect "server down: says so" has "$T/out" 'no running PostgreSQL in: backup,db'
+}
+
 case_db_locked() {
     setup; live_volumes; mkdir -p "$R/backups"
     local rc=0
@@ -293,7 +365,7 @@ assert sorted(c["services"]) == ["n8n", "vaultwarden"], c["services"]
 assert c["networks"] == {"rt": {"internal": True}}
 assert sorted(c["volumes"]) == ["n8n-data", "vaultwarden-data"]
 for s in c["services"].values():
-    for k in ("container_name", "ports", "labels", "depends_on"):
+    for k in ("container_name", "ports", "labels"):
         assert k not in s, k
     assert s["networks"] == {"rt": None} and s["restart"] == "no"
     assert all(m["type"] == "volume" for m in s["volumes"])
@@ -314,6 +386,28 @@ case_restore_test_corrupt() {
     expect "torn down" has "$CALLS" 'compose -p eigenrt-[0-9]+ -f .* down -v'
     expect "work dirs removed" [ -z "$(ls -A "$R/restore-test")" ]
     expect "fail ping" has "$CALLS" '^curl .* https://hc.test/restore/fail$'
+}
+
+case_restore_test_postgres() {
+    setup; with_postgres
+    local rc=0; RUNNING=5 OWN_FILES=compose.app.yml TEST_SETTLE=0 bash "$R/scripts/backup.sh" test >"$T/out" 2>&1 || rc=$?
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "with what they depend on, without the rest" python3 -I - "$T/test-compose.json" <<'EOF'
+import json, sys
+s = json.load(open(sys.argv[1]))["services"]
+assert sorted(s) == ["backup", "db", "job", "n8n", "redis", "vaultwarden"], sorted(s)
+assert s["backup"]["depends_on"]["db"] == {"condition": "service_healthy"}
+assert "ports" not in s["redis"] and "container_name" not in s["job"] and "profiles" not in s["backup"]
+EOF
+    expect "tables were read" has "$CALLS" 'pg_dumpall >/dev/null'
+    expect "the report can see it" has "$T/out" 'restore test OK .*databases checked: 3$'
+    rc=0; PG_DAMAGED=1 RUNNING=5 TEST_SETTLE=0 bash "$R/scripts/backup.sh" test >"$T/out" 2>&1 || rc=$?
+    expect "damaged table: exit" [ "$rc" -ne 0 ]
+    expect "damaged table: named" has "$T/out" "PostgreSQL in 'db' has data that cannot be read"
+    expect "damaged table: fail ping" has "$CALLS" 'https://hc.test/restore/fail$'
+    rc=0; CONFIG_RC=1 OWN_FILES=compose.app.yml bash "$R/scripts/backup.sh" test >"$T/out" 2>&1 || rc=$?
+    expect "incomplete compose files: exit" [ "$rc" -ne 0 ]
+    expect "incomplete compose files: says so" has "$T/out" 'compose files in the snapshot are not complete'
 }
 
 case_restore_test_crashloop() {
@@ -358,6 +452,51 @@ case_recover_ok() {
     recover
     expect "second run refuses" [ "$rc" -eq 1 ]
     expect "because of .env" has "$T/out" 'refusing: .*/.env exists'
+}
+
+case_recover_compose_files() {
+    setup
+    echo here >"$R/docker-compose.yml"
+    OWN_FILES="compose.app.yml docker-compose.yml" recover
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "missing file is back" [ "$(cat "$R/compose.app.yml")" = "from the backup" ]
+    expect "and named" has "$T/out" 'own compose file from the backup: compose.app.yml'
+    expect "existing file kept" [ "$(cat "$R/docker-compose.yml")" = here ]
+    expect "difference reported" has "$T/out" 'WARN: docker-compose.yml differs'
+    rm "$R/.env" "$R/compose.app.yml"; : >"$CALLS"
+    OWN_FILES=compose.app.yml CORRUPT=n8n-data recover
+    nothing_changed
+    expect "removed again after a failure" test ! -e "$R/compose.app.yml"
+    OWN_FILES=compose.app.yml OWN_LINK=1 recover
+    expect "link refused" has "$T/out" 'unsafe compose file in the snapshot: compose.link.yml'
+    nothing_changed
+    OWN_FILES=evil.sh recover
+    expect "other file refused" has "$T/out" 'unsafe compose file in the snapshot: evil.sh'
+    nothing_changed
+    expect "not written" test ! -e "$R/evil.sh"
+}
+
+case_recover_postgres() {
+    setup; with_postgres; export DB_TIME=2026-12-08T09:30:00Z
+    DB_PG=db recover
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "both dumps loaded" [ "$(sort "$T/loaded" | xargs)" = "one two" ]
+    expect "dumps read before the first write" before "$CALLS" 'entrypoint pg_restore postgres:18' 'volume create'
+    expect "after the archive" before "$CALLS" 'eigenstack_pg-data:/data .*tar xf' 'eigenstack-recover .* up -d'
+    expect "server removed again" has "$CALLS" 'compose -p eigenstack-recover .* down -v$'
+    expect "roles that exist are no news" has_not "$T/out" 'already exists'
+    rm "$R/.env"; : >"$CALLS"
+    DB_PG=db PG_DUMP_RC=1 recover
+    expect "damaged dump" has "$T/out" 'dump is damaged'
+    nothing_changed
+    DB_PG=n8n recover
+    expect "dump of a service without that volume" has "$T/out" "from service 'n8n', which does not use volume 'pg-data'"
+    nothing_changed
+    DB_PG=db PG_LOAD_RC=1 recover
+    expect "load fails: exit" [ "$rc" -ne 0 ]
+    expect "load fails: no .env" test ! -e "$R/.env"
+    expect "load fails: server removed" has "$CALLS" 'compose -p eigenstack-recover .* down -v$'
+    expect "load fails: what to clean up" has "$T/out" 'docker volume rm eigenstack_n8n-data eigenstack_pg-data$'
 }
 
 case_recover_id() {
@@ -537,6 +676,7 @@ case_bad_arg() {
 }
 
 run_case "run: stop → archive → start → upload → ping" case_run_ok
+run_case "run: compose files are in the backup" case_run_compose_files
 run_case "run: archive fails → services restarted, /fail" case_run_archive_fails
 run_case "run: restic fails → /fail, no success ping" case_run_restic_fails
 run_case "run: no restic.env → nothing stopped" case_run_no_env
@@ -545,13 +685,17 @@ run_case "offsite: restic fails → /fail, no prune" case_offsite_fails
 run_case "append-only storage: upload, never forget" case_append_only
 run_case "db: online copy of live databases (WAL), tagged upload" case_db_ok
 run_case "db: corrupt database → /fail, no upload" case_db_fails
+run_case "db: PostgreSQL dumps; damaged or stopped → fails" case_db_postgres
 run_case "db: other backup running → skipped" case_db_locked
 run_case "recover: newer database copy on top of the archive" case_recover_db
 run_case "recover: bad database copy → nothing changed / says what to clean up" case_recover_db_bad
 run_case "test: isolated copies, newest archives, cleanup" case_restore_test_ok
 run_case "test: corrupt SQLite → /fail, cleanup" case_restore_test_corrupt
+run_case "test: PostgreSQL is read, dependencies start too" case_restore_test_postgres
 run_case "test: container not running → /fail" case_restore_test_crashloop
 run_case "recover: other host and path → volumes, then .env; second run refuses" case_recover_ok
+run_case "recover: own compose files back, nothing overwritten, removed after a failure" case_recover_compose_files
+run_case "recover: newer PostgreSQL dumps on top; bad ones → nothing changed / says what to clean up" case_recover_postgres
 run_case "recover: explicit snapshot ID" case_recover_id
 run_case "recover: bad, unknown or foreign snapshot" case_recover_bad_id
 run_case "recover: .env exists → refused" case_recover_env_exists

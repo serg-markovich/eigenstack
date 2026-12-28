@@ -2,9 +2,11 @@
 # The real stack, started for real, with a local certificate authority (Pebble) instead of Let's Encrypt.
 # It takes ports 80/443, writes to /etc/hosts and DELETES the containers and volumes of the stack: only for a throw-away
 # machine (test VM: docs/test-vm.md, or a CI runner). It refuses without EIGEN_STACK_TEST=1 or where a stack is installed.
-# Usage: EIGEN_STACK_TEST=1 tests/stack.sh [full | single | upgrade [git-ref]]
+# Usage: EIGEN_STACK_TEST=1 tests/stack.sh [full | single | product | upgrade [git-ref]]
 #   full     new install, users, backup, restore test, loss of everything, recovery (default)
 #   single   the same with Vaultwarden alone (COMPOSE_FILE in .env), then n8n is added and removed again
+#   product  an example product of one's own (tests/stack-product: API, worker, Redis, PostgreSQL, uploaded files):
+#            backup, hourly copy, restore test, a damaged table, loss of everything, recovery
 #   upgrade  start an older version (default: the newest tag) with data and a workflow, back it up, switch to this tree,
 #            check both, then go back to the old version with that backup (docs/updating.md §3)
 # KEEP=1 leaves the stack and its folder for a look afterwards.
@@ -15,7 +17,7 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 CLIENT="$SRC/tests/stack-client.py"
 PEBBLE=ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
 DOMAIN=eigen.test
-HOSTS_LINE="127.0.0.1 vault.$DOMAIN n8n.$DOMAIN # eigenstack-test"
+HOSTS_LINE="127.0.0.1 vault.$DOMAIN n8n.$DOMAIN app.$DOMAIN # eigenstack-test"
 WORK=""
 
 die()  { echo "❌ $*" >&2; exit 1; }
@@ -54,6 +56,8 @@ finish() {
         echo "kept: $WORK/stack (SSL_CERT_FILE=$WORK/ca.pem)"
     else
         [ ! -f "$WORK/stack/docker-compose.yml" ] || COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml docker compose down -v --remove-orphans >/dev/null 2>&1
+        # volumes of the example product, which the default set does not know; the guard made sure that there were none before
+        docker volume ls -q --filter name=eigenstack_ | xargs -r docker volume rm >/dev/null
         sudo sed -i '/# eigenstack-test$/d' /etc/hosts 2>/dev/null || true   # not possible where /etc/hosts is a mount
         sudo rm -rf "$WORK"
     fi
@@ -92,7 +96,7 @@ services:
     environment: [LEGO_CA_CERTIFICATES=/pebble.pem]
     networks:
       eigen-test:
-        aliases: [vault.$DOMAIN, n8n.$DOMAIN]
+        aliases: [vault.$DOMAIN, n8n.$DOMAIN, app.$DOMAIN]
     volumes: ["$WORK/pebble/traefik.yml:/traefik.yml:ro", "$WORK/pebble/minica.pem:/pebble.pem:ro"]
   pebble:
     image: $PEBBLE
@@ -333,6 +337,107 @@ cmd_single() {
     python3 "$CLIENT" check 2
 }
 
+app_add() { # <name>: a row in PostgreSQL, a job for the worker through Redis, an uploaded file
+    for _ in $(seq 30); do      # the daily backup stopped it: Traefik needs a moment to see that it is healthy again
+        [ "$(status "https://app.$DOMAIN/")" != 200 ] || break
+        sleep 1
+    done
+    curl -sf -m 10 -X POST --data-binary "$1" "https://app.$DOMAIN/items" >/dev/null || die "the product does not accept '$1'"
+}
+app_check() { # <rows> <files>
+    local got=""
+    for _ in $(seq 30); do
+        got="$(curl -s -m 10 "https://app.$DOMAIN/items" || true)"
+        [ "$got" != "rows=$1 done=$1 files=$2" ] || { ok "product: $got"; return; }
+        sleep 1
+    done
+    die "product: want rows=$1 done=$1 files=$2, got $got"
+}
+db() { docker compose exec -T app-db psql -XAt -v ON_ERROR_STOP=1 -U app -d "${2:-app}" -c "$1" </dev/null; }
+# fails <text that explains it> <command...>
+fails() {
+    local want="$1"; shift
+    ! "$@" >"$WORK/out" 2>&1 || die "should fail: $*"
+    grep -q -- "$want" "$WORK/out" || { tail -20 "$WORK/out"; die "failed, but not because of '$want': $*"; }
+    ok "fails as it should: $(grep -m1 -- "$want" "$WORK/out" | cut -d' ' -f2-)"
+}
+newest_snapshot() { # <path in it>
+    repo snapshots --json | python3 -c 'import json, sys
+print([s["id"][:12] for s in json.load(sys.stdin) if sys.argv[1] in s["paths"]][-1])' "$1"
+}
+
+cmd_product() {
+    step "new install, the product alone"
+    use_this_tree; test_ca; point_to_test_ca
+    # the report asks git which files are not part of the repo
+    (git init -q . && git add -A && git -c user.name=test -c user.email=test@example.test commit -qm test) || die "git"
+    cp "$SRC/tests/stack-product/compose.app.yml" .
+    quiet docker build -t eigenstack-test-app:1 "$SRC/tests/stack-product"
+    quiet make init "DOMAIN=$DOMAIN"
+    printf '%s\n' "APP_HOST=app.$DOMAIN" "APP_DB_PASSWORD=stack-test'quote" >>.env
+    choose compose.core.yml:compose.app.yml
+    quiet make up
+    trust_test_ca; smoke
+    running app app-worker app-db app-redis
+
+    step "backup, hourly copy, restore test"
+    new_repo
+    db "create table ledger as select i, repeat(md5(i::text), 20) as line from generate_series(1, 2000) i" >/dev/null
+    app_add first; app_check 1 1
+    quiet as_root make backup; log_like_cron
+    app_add second; app_check 2 2      # the row is only in the hourly copy, the file is in none
+    # new since the daily archive: a role and a database that belongs to it
+    db "create role reader login password 'x'" >/dev/null
+    db "create database \"Second db\" owner reader" >/dev/null
+    db "create table t as select 7 as x" "Second db" >/dev/null
+    quiet as_root make db-backup; log_like_cron
+    grep -q 'database copy OK (3)' "$WORK/out" || { cat "$WORK/out"; die "want app, postgres and 'Second db' in the hourly copy"; }
+    quiet as_root make restore-test; log_like_cron
+    grep -E 'every table is readable|restore test OK' "$WORK/out" || die "PostgreSQL was not read"
+    [ -z "$(docker ps -aq --filter name=eigenrt-)" ] || die "restore test left containers"
+    report app
+    grep -q 'PostgreSQL ließen sich vollständig lesen' "$WORK/report" || die "report: nothing about the databases"
+    grep 'compose.app.yml' "$WORK/report" || die "report does not name the own compose file"
+    local good good_db
+    good="$(newest_snapshot "$PWD/.env")"; good_db="$(newest_snapshot "$PWD/backups/db")"
+
+    step "a damaged table"
+    local file
+    file="$(db "select current_setting('data_directory') || '/' || pg_relation_filepath('ledger')")"
+    quiet docker compose stop app-db
+    docker run --rm --volumes-from eigenstack-app-db alpine:3 sh -c \
+        "head -c 4096 /dev/urandom | dd of='$file' bs=8192 seek=3 conv=notrunc 2>/dev/null"
+    quiet docker compose start app-db
+    app_check 2 2                      # nobody notices: the product does not read this table
+    fails 'cannot copy the PostgreSQL databases' as_root make db-backup; log_like_cron
+    quiet as_root make backup; log_like_cron
+    fails 'has data that cannot be read' as_root make restore-test; log_like_cron
+    # shellcheck disable=SC2024
+    sudo make -s report >"$WORK/report"
+    grep 'handeln: Wiederherstellungstest ist zuletzt fehlgeschlagen' "$WORK/report" || die "report: the damage is missing"
+    grep 'handeln: Stündliche Kopie der Datenbanken ist zuletzt fehlgeschlagen' "$WORK/report" || die "report: the failed copy is missing"
+
+    step "loss of everything, recovery from before the damage"
+    mv .env "$WORK/env.lost"
+    docker compose --env-file "$WORK/env.lost" down -v >/dev/null 2>&1
+    sudo rm -rf backups traefik/certs compose.app.yml
+    quiet as_root env "DB_SNAPSHOT=$good_db" make recover "SNAPSHOT=$good"
+    grep -E 'recover OK|on top|own compose|WARN' "$WORK/out"
+    [ -z "$(docker ps -aq --filter name=eigenstack-recover)" ] || die "recover left a container"
+    cmp compose.app.yml "$SRC/tests/stack-product/compose.app.yml" || die "compose.app.yml is not back"
+    quiet make up
+    trust_test_ca; smoke
+    running app app-worker app-db app-redis
+    app_check 2 1
+    [ "$(db "select count(*), sum(length(line)) from ledger")" = "2000|1280000" ] || die "ledger is not complete"
+    [ "$(db "select x from t" "Second db")" = 7 ] || die "the database from the hourly copy is missing"
+    [ "$(db "select rolcanlogin from pg_roles where rolname = 'reader'")" = t ] || die "the new role is missing"
+    app_add third; app_check 3 2
+    quiet as_root make backup
+    quiet as_root make restore-test
+    ok "backup and restore test work again"
+}
+
 cmd_upgrade() {
     local old="${1:-}"
     [ -n "$old" ] || old="$(git -C "$SRC" describe --tags --abbrev=0 --match 'v*')"
@@ -404,7 +509,7 @@ ENV
 main() {
     guard
     local mode="${1:-full}"
-    case "$mode" in full|single|upgrade) ;; *) sed -n '5,9s/^# //p' "$0" >&2; exit 2 ;; esac
+    case "$mode" in full|single|product|upgrade) ;; *) sed -n '5,11s/^# //p' "$0" >&2; exit 2 ;; esac
     WORK="$(mktemp -d)"; chmod 755 "$WORK"; mkdir "$WORK/stack"; cd "$WORK/stack"
     trap finish EXIT
     echo "$HOSTS_LINE" | sudo tee -a /etc/hosts >/dev/null
