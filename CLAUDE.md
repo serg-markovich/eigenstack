@@ -49,6 +49,8 @@ Infra only: YAML, Makefile, shell scripts. Technology only: nothing about client
   commit (grep for the old name/value).
 
 ## Docs rule
+Readers are strangers who run their own server: README, `docs/`, CHANGELOG, script messages and PRs must make sense without knowing the author,
+the author's server or earlier conversations. Explain a term at its first use; every command can be copied and says where it runs.
 Docs hold the current state, how to do things, and decisions with their reason — nothing else.
 History (what was fixed, removed, or found on which date) belongs in git and CHANGELOG, not in README or docs.
 Do not document planned work as done; finished items are deleted (after owner OK), not marked done.
