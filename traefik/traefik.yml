@@ -22,6 +22,7 @@ accessLog:
 
 entryPoints:
   web:
+    asDefault: true
     address: ":80"
     http:
       redirections:
@@ -29,7 +30,11 @@ entryPoints:
           to: websecure
           scheme: https
           permanent: true
+  # Dashboard only. docker-compose.yml publishes it on 127.0.0.1. asDefault on the public ones keeps other routers off it
+  admin:
+    address: ":8081"
   websecure:
+    asDefault: true
     address: ":443"
     http:
       middlewares:
@@ -41,7 +46,6 @@ providers:
   docker:
     endpoint: "tcp://socket-proxy:2375"
     exposedByDefault: false
-    network: eigen-web
   file:
     directory: /dynamic/
     watch: true

@@ -40,12 +40,14 @@ case "$args" in
     case "$args" in *" compose "*) up="${STACK_UP:-}" ;; *) up="${VOL_USED:-}" ;; esac
     [ -n "${UP_AFTER_DOWNLOAD:-}" ] && grep -q "^restic restore" "$CALLS" && up=1
     [ -z "$up" ] || echo 0123abcd ;;
+  *" volume inspect "*) echo "$T/live/${!#}" ;;
   *" volume ls "*) printf "%s\n" ${VOLS_EXIST:-other} ;;
   *" ls -A /data "*)
     # FULL_AFTER_VERIFY / FULL_AFTER_FILL: VOL_FULL gets its data only after that point
     [ -n "${FULL_AFTER_VERIFY:-}" ] && [ ! -e "$T/verified" ] && exit 0
     [ -n "${FULL_AFTER_FILL:-}" ] && ! grep -q " tar xf " "$CALLS" && exit 0
     if [[ "$args" == *" ${VOL_FULL:-none}:/data:ro "* ]]; then echo db.sqlite; fi ;;
+  *" sh -euc "*) [ "${DB_FILL_RC:-0}" = 0 ] || exit 1; ls "$(arg_after -v "$@" | grep ":/in:ro$" | sed "s/:.*//")" >>"$T/overlaid" ;;
   *" -v ${FILL_FAILS:-none}:/data "*" tar xf "*) exit 1 ;;
   *" -v ${ENV_DURING_FILL:-none}:/data "*" tar xf "*) echo owner >"$R/.env" ;;
   *" -v ${FILL_KILLED:-none}:/data "*" tar xf "*) kill -TERM "$PPID" ;;
@@ -59,12 +61,27 @@ case "$1" in
   snapshots)
     root="${SNAP_ROOT:-$R}"
     [ -z "${NO_SNAP:-}" ] || { echo "[]"; exit 0; }
-    printf "[{\"id\":\"%s\",\"time\":\"2026-12-08T03:00:00Z\",\"hostname\":\"%s\",\"paths\":[\"%s/.env\",\"%s/${SNAP_DIR:-backups}\"]}]" \
-      "feedc0de$(printf "0%.0s" {1..56})" "${SNAP_HOST:-old-vps}" "$root" "$root" ;;
+    full=$(printf "{\"id\":\"%s\",\"time\":\"2026-12-08T03:00:00Z\",\"hostname\":\"%s\",\"paths\":[\"%s/.env\",\"%s/${SNAP_DIR:-backups}\"]}" \
+      "feedc0de$(printf "0%.0s" {1..56})" "${SNAP_HOST:-old-vps}" "$root" "$root")
+    db=$(printf "{\"id\":\"%s\",\"time\":\"%s\",\"hostname\":\"%s\",\"paths\":[\"%s/backups/db\"]}" \
+      "dbdbdbdb$(printf "0%.0s" {1..56})" "${DB_TIME:-}" "${DB_HOST:-old-vps}" "$root")
+    case "$3" in
+      dbdbdbdb) echo "[$db]" ;;
+      "") echo "[$full${DB_TIME:+,$db}]" ;;
+      *) echo "[$full]" ;;
+    esac ;;
   backup) exit "${RESTIC_BACKUP_RC:-0}" ;;
   restore)
     [ "${RESTIC_RESTORE_RC:-0}" = 0 ] || exit "$RESTIC_RESTORE_RC"
-    snap="$4${SNAP_ROOT:-$R}"; mkdir -p "$snap/backups" "$T/v"; echo "N8N_ENCRYPTION_KEY=test" >"$snap/.env"
+    target="${!#}"
+    if [[ "$2" = dbdbdbdb* ]]; then
+      d="$target${SNAP_ROOT:-$R}/backups/db/n8n-data"; mkdir -p "$d"
+      python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"create table t(x)\"); c.commit()" "$d/db.sqlite"
+      [ -z "${DB_CORRUPT:-}" ] || printf "SQLite format 3\000garbage" >"$d/db.sqlite"
+      [ -z "${DB_LINK:-}" ] || ln -s /etc/passwd "$d/link"
+      exit 0
+    fi
+    snap="$target${SNAP_ROOT:-$R}"; mkdir -p "$snap/backups" "$T/v"; echo "N8N_ENCRYPTION_KEY=test" >"$snap/.env"
     for k in n8n-data vaultwarden-data; do
       for ts in 20261201-030000 20261208-030000; do
         rm -rf "$T/v/$k"; mkdir -p "$T/v/$k"
@@ -108,7 +125,7 @@ case_run_ok() {
     expect "custom volume name" has "$CALLS" 'docker run .* -v vw-custom:/data:ro'
     expect "external + opted-out skipped" has_not "$CALLS" 'docker run .*(ext|cache):/data'
     expect "archives written" test -s "$(echo "$R"/backups/vaultwarden-data-*-*.tar)"
-    expect "restic gets backups + .env" has "$CALLS" "^restic backup $R/backups $R/.env$"
+    expect "restic gets backups + .env, not the hourly copies" has "$CALLS" "^restic backup --exclude $R/backups/db $R/backups $R/.env$"
     expect "retention applied" has "$CALLS" '^restic forget .*--prune'
     expect "old archive pruned" test ! -e "$R/backups/n8n-data-20261101-030000.tar"
     expect "non-archive kept" test -e "$R/backups/backup.log"
@@ -157,6 +174,106 @@ case_offsite_fails() {
     expect "no prune after a failed upload" has_not "$CALLS" '^restic forget'
     expect "fail ping" has "$CALLS" '^curl .* https://hc.test/backup/fail$'
     expect "no success ping" has_not "$CALLS" 'https://hc.test/backup$'
+}
+
+case_append_only() {
+    setup; echo RESTIC_APPEND_ONLY=1 >>"$RESTIC_ENV"
+    local rc=0; bash "$R/scripts/backup.sh" >"$T/out" 2>&1 || rc=$?
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "uploaded" has "$CALLS" '^restic backup'
+    expect "never deletes" has_not "$CALLS" '^restic (forget|prune)'
+    expect "success ping" has "$CALLS" '^curl .* https://hc.test/backup$'
+}
+
+# live volumes: n8n-data with a WAL database whose last row is only in the -wal file, vaultwarden-data with a plain one
+live_volumes() {
+    mkdir -p "$T/live/eigenstack_n8n-data/sub dir" "$T/live/vw-custom"
+    echo text >"$T/live/vw-custom/config.json"
+    ln -s /etc/passwd "$T/live/vw-custom/link"
+    python3 - "$T/live/eigenstack_n8n-data/sub dir/db.sqlite" "$T/live/vw-custom/db.sqlite3" <<'EOF'
+import os, sqlite3, sys
+for p in sys.argv[1:]:
+    c = sqlite3.connect(p)
+    if "sub dir" in p:
+        c.execute("pragma journal_mode=wal")
+    c.execute("create table t(x)"); c.execute("insert into t values (42)"); c.commit()
+os._exit(0)   # like a running service: no checkpoint, the -wal file stays
+EOF
+}
+
+case_db_ok() {
+    setup; live_volumes
+    echo HEALTHCHECKS_DB_URL=https://hc.test/db >>"$RESTIC_ENV"
+    mkdir -p "$R/backups/db/gone"
+    expect "fixture: data is in the WAL" test -s "$T/live/eigenstack_n8n-data/sub dir/db.sqlite-wal"
+    local rc=0; bash "$R/scripts/backup.sh" db >"$T/out" 2>&1 || rc=$?
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "both databases" has "$T/out" 'database copy OK \(2\)'
+    expect "nothing stopped" has_not "$CALLS" 'compose (stop|start)'
+    expect "row from the WAL is in the copy" [ "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("select x from t").fetchone()[0])' "$R/backups/db/n8n-data/sub dir/db.sqlite")" = 42 ]
+    expect "only databases, old copies gone" [ "$(cd "$R/backups/db" && find . -type f | sort | tr '\n' ,)" = "./n8n-data/sub dir/db.sqlite,./vaultwarden-data/db.sqlite3," ]
+    expect "not readable for others" [ "$(stat -c %a "$R/backups/db")" = 700 ]
+    expect "uploaded with a tag" has "$CALLS" "^restic backup --quiet --tag db $R/backups/db$"
+    expect "own ping" has "$CALLS" '^curl .* https://hc.test/db$'
+    expect "daily check not touched" has_not "$CALLS" 'hc.test/backup'
+}
+
+case_db_fails() {
+    setup; live_volumes
+    echo HEALTHCHECKS_DB_URL=https://hc.test/db >>"$RESTIC_ENV"
+    printf 'SQLite format 3\000garbage' >"$T/live/vw-custom/db.sqlite3"
+    local rc=0; bash "$R/scripts/backup.sh" db >"$T/out" 2>&1 || rc=$?
+    expect "exit non-zero" [ "$rc" -ne 0 ]
+    expect "names the volume" has "$T/out" 'cannot copy the databases of volume vw-custom'
+    expect "no upload" has_not "$CALLS" '^restic backup'
+    expect "fail ping" has "$CALLS" 'https://hc.test/db/fail$'
+    expect "work dir removed" [ -z "$(find "$R/backups" -name '.db-*')" ]
+}
+
+case_db_locked() {
+    setup; live_volumes; mkdir -p "$R/backups"
+    local rc=0
+    (flock 7; bash "$R/scripts/backup.sh" db >"$T/out" 2>&1) 7>"$R/backups/.lock" || rc=$?
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "skipped" has "$T/out" 'database copy skipped'
+    expect "no upload" has_not "$CALLS" '^restic'
+}
+
+case_recover_db() {
+    setup
+    DB_TIME=2026-12-08T09:30:00Z recover
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "newer copy used" has "$T/out" 'database copy dbdbdbdb of 2026-12-08T09:30:00Z'
+    expect "after the archive" before "$CALLS" 'eigenstack_n8n-data:/data .*tar xf' 'eigenstack_n8n-data:/data .*sh -euc'
+    expect "only volumes that have one" has_not "$CALLS" 'vw-custom:/data .*sh -euc'
+    rm "$R/.env" "$T/overlaid"
+    DB_TIME=2026-12-08T03:30:00+01:00 recover
+    expect "older copy (other time zone) ignored" [ ! -e "$T/overlaid" ]
+    expect "still recovers" [ "$rc" -eq 0 ]
+    rm "$R/.env"
+    DB_TIME=2026-12-08T09:30:00Z recover feedc0de
+    expect "hand-picked snapshot: no automatic copy" [ ! -e "$T/overlaid" ]
+    rm "$R/.env"
+    DB_TIME=2026-12-08T09:30:00Z DB_SNAPSHOT=dbdbdbdb recover feedc0de
+    expect "both hand-picked" [ -e "$T/overlaid" ]
+    rm "$R/.env" "$T/overlaid"
+    DB_TIME=2026-12-08T09:30:00Z DB_HOST=other recover
+    expect "copy of another server ignored" [ ! -e "$T/overlaid" ]
+    rm "$R/.env"
+}
+
+case_recover_db_bad() {
+    setup; export DB_TIME=2026-12-08T09:30:00Z
+    DB_CORRUPT=1 recover
+    expect "corrupt" has "$T/out" 'integrity check failed for the database copy'
+    nothing_changed
+    DB_LINK=1 recover
+    expect "symlink" has "$T/out" 'something else than files'
+    nothing_changed
+    DB_FILL_RC=1 recover
+    expect "fails while copying: exit" [ "$rc" -ne 0 ]
+    expect "no .env" test ! -e "$R/.env"
+    expect "says what to clean up" has "$T/out" 'docker volume rm eigenstack_n8n-data$'
 }
 
 case_restore_test_ok() {
@@ -223,7 +340,7 @@ case_recover_ok() {
     expect "exit 0" [ "$rc" -eq 0 ]
     expect "shows ID, time, host, old path" has "$T/out" 'snapshot feedc0de of 2026-12-08T03:00:00Z, host old-vps, path /srv/old/place$'
     expect "warns about latest" has "$T/out" "WARN: using 'latest'"
-    expect "resolves latest once" has "$CALLS" "^restic snapshots --json latest$"
+    expect "resolves latest once" has "$CALLS" "^restic snapshots --json$"
     expect "then uses the ID" has "$CALLS" "^restic restore $SNAP_ID --target "
     expect "volume names from the restored .env" has "$CALLS" 'compose --env-file .*/snap/srv/old/place/.env config'
     expect "default volume, Compose labels" has "$CALLS" \
@@ -260,7 +377,7 @@ case_recover_bad_id() {
     expect "unknown snapshot reported" has "$T/out" "cannot use snapshot 'deadbeef'"
     nothing_changed
     SNAP_DIR=photos recover
-    expect "foreign snapshot reported" has "$T/out" 'not made by backup.sh'
+    expect "foreign snapshot reported" has "$T/out" 'no full snapshot made by backup.sh'
     nothing_changed
 }
 
@@ -417,6 +534,12 @@ run_case "run: restic fails → /fail, no success ping" case_run_restic_fails
 run_case "run: no restic.env → nothing stopped" case_run_no_env
 run_case "offsite: upload → retention → ping" case_offsite_ok
 run_case "offsite: restic fails → /fail, no prune" case_offsite_fails
+run_case "append-only storage: upload, never forget" case_append_only
+run_case "db: online copy of live databases (WAL), tagged upload" case_db_ok
+run_case "db: corrupt database → /fail, no upload" case_db_fails
+run_case "db: other backup running → skipped" case_db_locked
+run_case "recover: newer database copy on top of the archive" case_recover_db
+run_case "recover: bad database copy → nothing changed / says what to clean up" case_recover_db_bad
 run_case "test: isolated copies, newest archives, cleanup" case_restore_test_ok
 run_case "test: corrupt SQLite → /fail, cleanup" case_restore_test_corrupt
 run_case "test: container not running → /fail" case_restore_test_crashloop

@@ -11,13 +11,14 @@ Every claim below was verified on the live server, not just configured.
 | Area | What | Verified by |
 |---|---|---|
 | TLS & headers | Let's Encrypt per host, HTTP→HTTPS, TLS ≥ 1.2, `sniStrict`, HSTS + nosniff + referrer policy | `curl -sI` on every host |
+| Admin surface | Traefik dashboard only through an SSH tunnel, Vaultwarden `/admin` off by default | `make host-audit`, `curl` from outside |
 | Docker API | Only via read-only socket-proxy on an `internal` network; the socket is never mounted elsewhere | compose config |
-| Containers | `no-new-privileges`, memory limits, healthchecks, pinned images + Dependabot | `make smoke` after every update |
-| Brute force | fail2ban bans dashboard + Vaultwarden login abuse in `DOCKER-USER` (UFW/`INPUT` can't see Docker ports) | live test from a phone: banned IP can't connect |
-| Backups | Nightly volume archives, always restarts services, archives verified, restic → offsite storage (encrypted, 7d/5w/6m) | `make restore-test` (monthly, automated) |
+| Containers | One network per service (a compromised one cannot reach the others), all capabilities dropped, `no-new-privileges`, read-only root filesystem except n8n, memory and process limits, healthchecks, pinned images + Dependabot | `make smoke` after every update |
+| Brute force | fail2ban bans Vaultwarden and n8n login abuse in `DOCKER-USER` (UFW/`INPUT` can't see Docker ports) | live test from a phone: banned IP can't connect |
+| Backups | Nightly volume archives, always restarts services, archives verified, restic → offsite storage (encrypted, 7d/5w/6m); hourly online copies of the databases | `make restore-test` (monthly, automated) |
 | Alerting | Telegram on state change + healthchecks.io heartbeat (alerts when the host or cron is dead) | stopped n8n → alert → "resolved" |
 | Disk hygiene | Docker log rotation, logrotate for host logs, unused images pruned on update | `docker inspect`, `logrotate -d` |
-| Scripts | `backup.sh`, `host-audit.sh`, `smoke.sh`, `health-alert.sh` tested with mocked `docker`/`restic`/`curl` in an isolated container; pinned shellcheck | CI on every PR: `make lint` + `make test` |
+| Scripts | `init.sh`, `vault-admin.sh`, `backup.sh`, `host-audit.sh`, `smoke.sh`, `health-alert.sh` tested with mocked `docker`/`restic`/`curl` in an isolated container; pinned shellcheck | CI on every PR: `make lint` + `make test` |
 
 ```mermaid
 flowchart LR
@@ -44,15 +45,14 @@ flowchart LR
 3. Start:
 ```bash
 cd eigenstack           # cloned in step 1
-install -m 600 .env.example .env   # then fill it in: hosts, tokens, htpasswd ($$-escaped), N8N_ENCRYPTION_KEY
+make init DOMAIN=example.de        # writes .env (600) with random secrets, prints the dashboard password once
 make up                # requires ports 80/443 public + DNS pointing at server
 make smoke             # waits for healthchecks and the first certificates; exit 0 = all good
 ```
 4. First users:
    - **n8n:** open `https://<N8N_HOST>` right away and create the owner account. Until then anyone who finds the host can do it.
-   - **Vaultwarden:** signups are closed and no mail is sent. Open `https://<VAULTWARDEN_HOST>/admin` with the password behind
-     `VAULTWARDEN_ADMIN_TOKEN`, invite your address under *Users*, then create the account with that address on the normal
-     sign-up page. Others join the same way.
+   - **Vaultwarden:** `make vault-admin-on`, open the printed address, invite your address under *Users*, create the account with
+     it on the normal sign-up page, then `make vault-admin-off`. More: [docs/users.md](docs/users.md).
 5. Set up the [offsite backup](#offsite-restic--s3-compatible-storage) and run `sudo make backup && sudo make restore-test`.
 
 `make update` pulls the pinned images, recreates changed services and deletes images no container uses. Then `make smoke` checks that the stack really runs the new tags and answers from outside (see `docs/updating.md`).
@@ -78,9 +78,13 @@ volumes:
       eigenstack.backup: "false"
 ```
 
-Subcommands: `backup.sh [run|offsite|restore|test|recover]` (`make backup / offsite / restore / restore-test / recover`).
+Subcommands: `backup.sh [run|db|offsite|restore|test|recover]` (`make backup / db-backup / offsite / restore / restore-test / recover`).
 
-Cron (root: 03:00 backup, monthly restore test) — installed with the real repo path by [docs/host-setup.md §7](docs/host-setup.md#7-scheduled-jobs-root-cron).
+`backup.sh db` (hourly cron) copies every SQLite database of the running services with the online backup API into `backups/db/` and
+pushes it as a separate snapshot (tag `db`). Nothing stops. `make recover` puts the newest copy on top of the daily archive. Files outside
+the databases (Vaultwarden attachments, n8n binary data) come only from the daily backup.
+
+Cron (root: 03:00 backup, hourly databases, monthly restore test) — installed with the real repo path by [docs/host-setup.md §7](docs/host-setup.md#7-scheduled-jobs-root-cron).
 
 Restore a volume archive: `tar xf backups/<file>.tar -C <target-dir>` (older archives are `.tar.gz` → `tar xzf`).
 
@@ -105,7 +109,10 @@ Offsite upload is part of `backup.sh run`; `make offsite` runs it standalone (it
 Optional in `restic.env`: `RESTIC_OPTION` is passed as `-o` to every restic call, for backends that need one,
 e.g. `RESTIC_OPTION='rclone.program=ssh user@host'`.
 
-Retention: 7 daily / 5 weekly / 6 monthly. Integrity check of the repository (occasionally): `sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic check'`.
+`RESTIC_APPEND_ONLY=1` in `restic.env`: this server never deletes snapshots. Use it with storage where its key may only add data, and prune
+from another machine: [docs/offsite-storage.md](docs/offsite-storage.md).
+
+Retention: 7 daily / 5 weekly / 6 monthly, applied here unless append-only is set. Integrity check of the repository (occasionally): `sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic check'`.
 
 ### Recover on a new host
 
@@ -122,6 +129,7 @@ make up && make smoke
 The whole way, from a lost server to checked users: [docs/disaster-recovery.md](docs/disaster-recovery.md).
 
 - After a break-in always pass an ID: someone with the server's key can add a newer junk snapshot, and `latest` takes it.
+- With `latest` the newest hourly database copy is used too. With an ID it is not, unless you name one: `sudo DB_SNAPSHOT=<id> make recover SNAPSHOT=<id>`.
 - `.env` and the data are taken as they are in the snapshot. `COMPOSE_*` lines in `.env` can make Compose run another stack:
   you get a warning, check them before `make up`.
 - It refuses, before changing anything, if `.env` exists, containers of the stack run or a target volume has data.
@@ -133,7 +141,7 @@ The whole way, from a lost server to checked users: [docs/disaster-recovery.md](
 
 ## Monitoring (lightweight)
 - **Restore test** (`sudo make restore-test`, monthly root cron): restores the latest snapshot into temporary volumes, starts isolated copies of the services (no Traefik labels, no ports, internal network only; secrets from the restored `.env`), waits for health, runs SQLite `integrity_check` on every database, tears everything down and pings a third healthchecks.io check (`HEALTHCHECKS_RESTORE_URL` in `/etc/eigenstack/restic.env`; period 31 days, grace 2 days). Live services are never stopped.
-- **Backup dead-man switch**: `backup.sh` pings healthchecks.io after the whole chain (`/fail` on error); a missing daily ping alerts too. `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` in `/etc/eigenstack/restic.env` (check: period 1 day, grace 2 h).
+- **Backup dead-man switch**: `backup.sh` pings healthchecks.io after the whole chain (`/fail` on error); a missing daily ping alerts too. `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` in `/etc/eigenstack/restic.env` (check: period 1 day, grace 2 h). `HEALTHCHECKS_DB_URL` (optional) does the same for the hourly database copy (period 1 h, grace 1 h).
 - **Health alerts + host heartbeat**: `scripts/health-alert.sh` (root cron every 10 min, log → `logs/alert.log`) checks Docker daemon, every compose service (missing / not running / unhealthy), disk >80%, memory >85% (available), TLS <14 days. Telegram fires only when the set of issues changes (plus a 24 h reminder and a "resolved" message). It pings `HEALTHCHECKS_URL` on **every** run (`/fail` on issues), so a dead host or dead cron also alerts via healthchecks.io.
   - Setup in `/etc/eigenstack/alert.env` (chmod 600): `TG_BOT_TOKEN`, `TG_CHAT_ID` (bot via @BotFather, chat id via `getUpdates`), `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` (a separate check: period 10 min, grace 20 min).
   - Cron (root, every 10 min) — installed by [docs/host-setup.md §7](docs/host-setup.md#7-scheduled-jobs-root-cron).
@@ -150,9 +158,10 @@ Paste this block at the end of `docker-compose.yml` and replace `<name>`, `<NAME
   <name>:
     image: <image>:<version>             # current stable release from the upstream releases page (check the major)
     container_name: eigenstack-<name>
+    <<: *hardening                       # no capabilities; if it fails to start, add only what it needs with `cap_add`
     restart: unless-stopped
     networks:
-      - eigen-web
+      - eigen-<name>                     # also add it under the top-level `networks:` (with `name:`) and to `traefik`
     volumes:
       - <name>-data:/data                # only if it keeps state; also add `<name>-data:` under the top-level `volumes:`
     environment:
@@ -172,9 +181,8 @@ Paste this block at the end of `docker-compose.yml` and replace `<name>`, `<NAME
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 30s
-    security_opt:
-      - no-new-privileges:true
+      start_period: 60s
+      start_interval: 2s                 # Traefik routes only to healthy containers: quick checks = short restarts
 ```
 
 The two values only you can decide, and how to check them:
@@ -189,23 +197,31 @@ Removing: delete the block, its volume declaration (if unused) and the `<NAME>_H
 
 - **Tested:** install by this README, backup, restore test and recovery on a second clean machine, in a local Ubuntu 24.04 VM
   with a local certificate authority. Real DNS and Let's Encrypt run only on the author's server.
-- **Up to 24 hours of data can be lost:** the backup runs once a day. Services stop for a few seconds meanwhile.
+- **Data loss:** up to 1 hour for the databases, up to 24 hours for files outside them (attachments, n8n binary data).
 - **A break-in on the server can reach the backups.** The server holds the storage key and the restic password, so an attacker can
-  read every backup, and delete them all if the key may delete. Protection today: a second copy the server has no access to.
-  Append-only storage is proposed in [docs/offsite-storage.md](docs/offsite-storage.md); the scripts do not support it yet
-  (`backup.sh` prunes from the server).
-- **No mail:** Vaultwarden invitations and n8n password resets are not sent.
+  read every backup, and delete them all if the key may delete. Use append-only storage with `RESTIC_APPEND_ONLY=1`:
+  [docs/offsite-storage.md](docs/offsite-storage.md). Tested with a local append-only server, not yet with a storage provider.
+- **No mail by default:** set `SMTP_*` in `.env` for Vaultwarden invitations and n8n password resets.
 - **One server:** no failover. A dead host means downtime until you recover by hand.
-- **SSH and the Traefik dashboard are public**, protected by keys, a password and fail2ban, not by a VPN.
+- **SSH is public**, protected by keys only and fail2ban. There is no VPN.
 
 ## Security Notes
-- Vaultwarden `SIGNUPS_ALLOWED=false`; `/admin` protected by an argon2-hashed `ADMIN_TOKEN` (single-quoted in `.env`, see `.env.example`).
-- Traefik dashboard behind basic auth (bcrypt) + fail2ban; n8n behind its own user management (webhooks are public by design).
+- Vaultwarden `SIGNUPS_ALLOWED=false`; `/admin` is off unless you switch it on (`make vault-admin-on`, random password, argon2 hash in `.env`).
+- n8n is behind its own user management + fail2ban on its login (webhooks are public by design).
+
+### Traefik dashboard
+
+It listens on the loopback of the server only. From your machine:
+
+```bash
+ssh -L 8081:127.0.0.1:8081 <admin>@<server>     # then open http://localhost:8081/dashboard/ (user admin)
+```
+
 - Headers live in `traefik/dynamic/headers.yml`; TLS options in `traefik/dynamic/tls.yml`.
 
 ## More Docs
 - `CLAUDE.md` — AI assistant rules; `docs/plan.md` — state and planned work; `docs/decisions.md` — decisions.
-- Host guides: `docs/host-setup.md` (host baseline), `docs/fail2ban.md` (brute-force protection), `docs/dns.md` (records, Cloudflare, TLS), `docs/updating.md` (image updates and rollback), `docs/disaster-recovery.md` (new server from a backup), `docs/test-vm.md` (try it all in a local VM), [SECURITY.md](SECURITY.md) (reporting).
+- Host guides: `docs/host-setup.md` (host baseline), `docs/fail2ban.md` (brute-force protection), `docs/dns.md` (records, Cloudflare, TLS), `docs/updating.md` (image updates and rollback), `docs/disaster-recovery.md` (new server from a backup), `docs/test-vm.md` (try it all in a local VM), `docs/users.md` (joining, leaving, 2FA, mail), `docs/handover.md` (accounts, another admin takes over), `docs/compliance.md` (GDPR notes and templates), [SECURITY.md](SECURITY.md) (reporting).
 
 ## License
 MIT — see [LICENSE](LICENSE).

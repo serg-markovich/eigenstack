@@ -3,6 +3,15 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+**Upgrade of an existing server:** follow `docs/updating.md` §5.
+- **Changed:** the Traefik dashboard is no longer public. It listens on `127.0.0.1:8081`, reached through an SSH tunnel; `TRAEFIK_DASHBOARD_HOST` is gone. The fail2ban jail `traefik-dashboard` is replaced by `traefik-n8n` (failed n8n logins).
+- **Changed:** `eigen-web` is replaced by one network per service. All containers drop their Linux capabilities and get a process limit; Traefik, socket-proxy and Vaultwarden run with a read-only root filesystem.
+- New hourly job `backup.sh db`: online copies of all SQLite databases, used by `make recover`. Data loss is now up to 1 hour instead of 24 for everything in the databases.
+- New `RESTIC_APPEND_ONLY=1`: the server only adds snapshots. `host-audit` warns when it is not set.
+- New `make init DOMAIN=…` writes `.env` with random secrets; `make vault-admin-on` / `vault-admin-off` open the Vaultwarden admin page only while inviting users.
+- Optional mail for Vaultwarden and n8n through one SMTP mailbox (`SMTP_*`).
+- Restarts are shorter: healthchecks run every 2 s after a start. Traefik does not route to a container before its first check, which took up to 60 s, also in every nightly backup.
+- New guides: users, handover, GDPR notes.
 - Install fixes found on a clean Ubuntu 24.04: `docs/host-setup.md` §1 installs `make`, `restic` and `htpasswd`, and creates the log folders. Without them fail2ban did not start at all (including the `sshd` jail) and the cron jobs could not run before the first manual backup.
 - Quick Start covers the first n8n and Vaultwarden user; `.env` is created with mode 600; new section "Limitations".
 - `make smoke` waits for a certificate or a page that is not there yet: it used to fail right after the first `make up` or an n8n restart.

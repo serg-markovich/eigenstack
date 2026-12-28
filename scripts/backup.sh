@@ -2,13 +2,16 @@
 # Backups: compose volumes -> backups/*.tar -> restic offsite storage, plus restore tests and recovery.
 #
 #   backup.sh [run]   stop volume owners, archive every volume, restart, prune, offsite, ping
+#   backup.sh db      copy the SQLite databases of the RUNNING services and push them offsite (hourly cron):
+#                     nothing is stopped; `recover` puts the newest copy on top of the daily archive
 #   backup.sh offsite push backups/ + .env to restic and apply retention
 #   backup.sh restore unpack the latest snapshot into restore-test/ (never touches live volumes)
 #   backup.sh test    restore the latest snapshot into isolated throw-away containers,
 #                     check health + SQLite integrity, tear down, ping HEALTHCHECKS_RESTORE_URL
 #   backup.sh recover [snapshot-id]
 #                     fill a FRESH install (.env + live volumes) from a snapshot, default `latest`;
-#                     refuses if .env exists, the stack runs or a volume has data
+#                     refuses if .env exists, the stack runs or a volume has data.
+#                     DB_SNAPSHOT=<id> picks the database copy; without it only `latest` uses one
 #
 # Run as root (cron): reads /etc/eigenstack/restic.env, talks to Docker.
 #   0 3 * * *  /bin/bash /path/to/eigenstack/scripts/backup.sh >> /path/to/eigenstack/backups/backup.log 2>&1
@@ -23,13 +26,16 @@
 # Safety: services are stopped only while the archives are written, and the EXIT trap
 # ALWAYS starts them again, even if tar/restic fails.
 # Healthchecks (URLs in the restic env file): HEALTHCHECKS_URL is pinged on success of the
-# WHOLE `run` chain (/fail otherwise); HEALTHCHECKS_RESTORE_URL the same for `test`.
+# WHOLE `run` chain (/fail otherwise); HEALTHCHECKS_RESTORE_URL the same for `test`, HEALTHCHECKS_DB_URL for `db`.
+# RESTIC_APPEND_ONLY=1 (optional, same file): never delete snapshots from here, for storage where this server's key
+# may only add data. Prune from another machine then (docs/offsite-storage.md).
 # RESTIC_OPTION (optional, same file): one `-o` value for every restic call, e.g. 'rclone.program=ssh user@host'
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="${RESTIC_ENV:-/etc/eigenstack/restic.env}"
 BACKUP_DIR="$ROOT/backups"
+DB_DIR="$BACKUP_DIR/db"
 KEEP_DAYS=7
 ARCHIVE_RE='-[0-9]{8}-[0-9]{6}\.tar'   # <volume-key>-<ts>.tar
 
@@ -157,8 +163,13 @@ cmd_run() {
 # --- offsite -----------------------------------------------------------------
 # `&&`, not two lines: callers may use `restic_push || …`, which turns off set -e inside the function
 restic_push() {
-    restic backup "$BACKUP_DIR" "$ROOT/.env" \
-        && restic forget --keep-daily 7 --keep-weekly 5 --keep-monthly 6 --prune
+    restic backup --exclude "$DB_DIR" "$BACKUP_DIR" "$ROOT/.env" || return
+    if [ "${RESTIC_APPEND_ONLY:-}" = 1 ]; then
+        log "append-only storage: old snapshots are pruned from another machine"
+    else
+        # restic applies this per set of paths, so the hourly database copies are thinned out separately
+        restic forget --keep-daily 7 --keep-weekly 5 --keep-monthly 6 --prune
+    fi
 }
 
 cmd_offsite() {
@@ -169,12 +180,79 @@ cmd_offsite() {
     log "Offsite backup done."
 }
 
+# --- databases ---------------------------------------------------------------
+# args: volume directory, target directory. Copies every SQLite database with the online backup API: consistent while
+# the service writes (WAL included), and read-only on the source. Prints the copied paths.
+copy_databases() {
+    python3 -I -c '
+import os, sqlite3, sys, urllib.parse
+src, dst = sys.argv[1:]
+for base, _, files in os.walk(src):
+    for f in files:
+        p = os.path.join(base, f)
+        if os.path.islink(p) or not os.path.isfile(p):
+            continue
+        with open(p, "rb") as fh:
+            if fh.read(16) != b"SQLite format 3\x00":
+                continue
+        rel = os.path.relpath(p, src)
+        out = os.path.join(dst, rel)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        live = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(p), uri=True, timeout=30)
+        copy = sqlite3.connect(out)
+        live.backup(copy)
+        res = copy.execute("PRAGMA integrity_check").fetchone()[0]
+        copy.execute("PRAGMA journal_mode=DELETE")   # one self-contained file, no -wal next to it
+        copy.close(); live.close()
+        if res != "ok":
+            sys.exit("%s: %s" % (rel, res))
+        print(rel)
+' "$1" "$2"
+}
+
+DB_WORK=""
+db_exit() {
+    local rc=$?
+    [ -n "$DB_WORK" ] && rm -rf "$DB_WORK"
+    [ "$rc" -eq 0 ] && return
+    log "database copy FAILED (exit $rc)"
+    ping_hc "${HEALTHCHECKS_DB_URL:-}" "/fail"
+}
+
+cmd_db() {
+    load_env
+    type -P restic >/dev/null || die "restic is not installed"
+    cd "$ROOT"
+    umask 077
+    mkdir -p "$BACKUP_DIR"
+    exec 9>"$BACKUP_DIR/.lock"
+    flock -n 9 || { log "another backup is running, database copy skipped"; return 0; }
+    trap db_exit EXIT
+
+    DB_WORK="$(mktemp -d "$BACKUP_DIR/.db-XXXXXX")"
+    local config key vol dir found n=0
+    config=$(docker compose config --format json)
+    while read -r key vol _; do
+        dir=$(docker volume inspect -f '{{.Mountpoint}}' "$vol")
+        found=$(copy_databases "$dir" "$DB_WORK/$key") || die "cannot copy the databases of volume $vol"
+        [ -z "$found" ] || n=$((n + $(wc -l <<<"$found")))
+    done < <(discover <<<"$config")
+    [ "$n" -gt 0 ] || die "no SQLite database found"
+
+    # same path every time: restic then compares with the previous copy
+    rm -rf "$DB_DIR"
+    mv "$DB_WORK" "$DB_DIR"
+    restic backup --quiet --tag db "$DB_DIR"
+    [ -z "${HEALTHCHECKS_DB_URL:-}" ] || ping_hc "$HEALTHCHECKS_DB_URL" ""
+    log "database copy OK ($n)"
+}
+
 # --- restore -----------------------------------------------------------------
 cmd_restore() {
     load_env
     local dest="$ROOT/restore-test"
     mkdir -p "$dest"
-    restic restore latest --target "$dest"
+    restic restore latest --path "$ROOT/.env" --target "$dest"   # --path: not a database-only snapshot
     log "Restored to $dest — verify contents, then delete the folder."
 }
 
@@ -272,7 +350,7 @@ cmd_test() {
     TEST_FILE="$TEST_WORK/compose.json"
 
     log "restoring latest snapshot into $TEST_WORK"
-    restic restore latest --target "$TEST_WORK/snap" >/dev/null
+    restic restore latest --path "$ROOT/.env" --target "$TEST_WORK/snap" >/dev/null
     local snap_backups="$TEST_WORK/snap$BACKUP_DIR" snap_env="$TEST_WORK/snap$ROOT/.env"
     [ -d "$snap_backups" ] || die "snapshot has no $BACKUP_DIR"
     [ -r "$snap_env" ] || die "snapshot has no .env (needed for N8N_ENCRYPTION_KEY etc.)"
@@ -323,20 +401,31 @@ cmd_test() {
 }
 
 # --- recover -----------------------------------------------------------------
-# stdin: `restic snapshots --json <id>`; stdout, one per line: id, time, repo path on the old host, old hostname
+# stdin: `restic snapshots --json [id]`; stdout, one per line: id, time, repo path on the old host, old hostname
+# arg: full = newest daily snapshot (backups/ + .env), db = newest database copy
 snapshot_info() {
     python3 -I -c '
 import json, sys
+def root(snap):
+    paths = snap.get("paths") or []
+    for p in paths:
+        if sys.argv[1] == "db" and paths == [p] and p.endswith("/backups/db"):
+            return p[:-len("/backups/db")]
+        if sys.argv[1] == "full" and p.endswith("/.env") and p[:-len("/.env")] + "/backups" in paths:
+            return p[:-len("/.env")]
+    return None
 snaps = json.load(sys.stdin) or []
-if len(snaps) != 1:
-    sys.exit("expected exactly one snapshot, found %d" % len(snaps))
-snap = snaps[0]
-paths = snap.get("paths") or []
-roots = [p[:-len("/.env")] for p in paths if p.endswith("/.env") and p[:-len("/.env")] + "/backups" in paths]
-if not roots:
-    sys.exit("the snapshot was not made by backup.sh (no backups/ + .env): %s" % paths)
-print(snap["id"], snap["time"], roots[0], snap.get("hostname", "?"), sep="\n")
-'
+good = [s for s in snaps if root(s) is not None]
+if not good:
+    sys.exit("no %s snapshot made by backup.sh among %d" % (sys.argv[1], len(snaps)))
+snap = good[-1]   # restic sorts by time
+print(snap["id"], snap["time"], root(snap), snap.get("hostname", "?"), sep="\n")
+' "$1"
+}
+
+# find_snapshot <latest|id> <full|db>
+find_snapshot() {
+    if [ "$1" = latest ]; then restic snapshots --json; else restic snapshots --json "$1"; fi | snapshot_info "$2"
 }
 
 RECOVER_KEYS=() RECOVER_VOLS=() RECOVER_FILLED=() RECOVER_WORK="" RECOVER_DONE=""
@@ -383,6 +472,37 @@ recover_exit() {
     fi
 }
 
+# recover_databases <time> <root> <host> <latest|id>  (of the daily snapshot): downloads the database copy to put on top of the archives.
+# Sets RECOVER_DB to its folder (one subfolder per volume), empty if there is none to use.
+RECOVER_DB=""
+recover_databases() {
+    local info want="${DB_SNAPSHOT:-latest}"
+    local -a db
+    if [ -z "${DB_SNAPSHOT:-}" ]; then
+        # a hand-picked snapshot means the newer ones are not trusted
+        [ "$4" = latest ] || { log "no database copy used (DB_SNAPSHOT=<id> picks one)"; return 0; }
+        info=$(find_snapshot latest db 2>/dev/null) || { log "no database copies in the repository"; return 0; }
+    else
+        [[ "$want" =~ ^[0-9a-f]{8,64}$ ]] || die "DB_SNAPSHOT '$want' is not a snapshot ID"
+        info=$(find_snapshot "$want" db) || die "cannot use database snapshot '$want'"
+    fi
+    mapfile -t db <<<"$info"
+    if [ "${db[2]}" != "$2" ] || [ "${db[3]}" != "$3" ]; then
+        [ -z "${DB_SNAPSHOT:-}" ] || die "database snapshot ${db[0]:0:8} is from another server: ${db[3]}:${db[2]}"
+        log "WARN: the newest database copy is from another server, not used"; return 0
+    fi
+    if [ -z "${DB_SNAPSHOT:-}" ] && [ "$(date -d "${db[1]}" +%s)" -le "$(date -d "$1" +%s)" ]; then
+        log "the daily snapshot is newer than the last database copy"; return 0
+    fi
+    log "database copy ${db[0]:0:8} of ${db[1]}"
+    restic restore "${db[0]}" --target "$RECOVER_WORK/dbsnap" >/dev/null
+    RECOVER_DB="$RECOVER_WORK/dbsnap${db[2]}/backups/db"
+    [ -d "$RECOVER_DB" ] && [ "$(realpath "$RECOVER_DB")" = "$(realpath "$RECOVER_WORK")/dbsnap${db[2]}/backups/db" ] \
+        || die "unsafe path in the snapshot: ${db[2]}"
+    [ -z "$(find "$RECOVER_DB" ! -type f ! -type d)" ] || die "the database copy holds something else than files"
+    sqlite_check "$RECOVER_DB" || die "SQLite integrity check failed for the database copy"
+}
+
 # Order: check -> download -> check again with the restored .env -> verify every archive -> check again -> volumes -> .env last,
 # so an existing .env always means a complete restore.
 cmd_recover() {
@@ -397,7 +517,7 @@ cmd_recover() {
 
     local info
     local -a snap
-    info=$(restic snapshots --json "$want" | snapshot_info) || die "cannot use snapshot '$want'"
+    info=$(find_snapshot "$want" full) || die "cannot use snapshot '$want'"
     mapfile -t snap <<<"$info"
     log "snapshot ${snap[0]:0:8} of ${snap[1]}, host ${snap[3]}, path ${snap[2]}"
     [ "$want" != latest ] || log "WARN: using 'latest'; after a break-in pass the ID of a snapshot you trust"
@@ -417,6 +537,8 @@ cmd_recover() {
     local compose_vars
     compose_vars=$(grep -aoE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_[A-Z_]+' "$snap_env" | tr -s '[:space:]' ' ' || true)
     [ -z "$compose_vars" ] || log "WARN: the restored .env changes what Compose runs; check it before 'make up': $compose_vars"
+
+    recover_databases "${snap[1]}" "${snap[2]}" "${snap[3]}" "$want"
 
     recover_check "$snap_env"   # the restored .env may change volume names, and the download took time
 
@@ -453,6 +575,16 @@ cmd_recover() {
         RECOVER_FILLED+=("${RECOVER_VOLS[$i]}")
         docker run --rm -v "${RECOVER_VOLS[$i]}":/data -v "$snap_backups":/in:ro alpine:3 \
             tar xf "/in/$(basename "${archives[$i]}")" -C /data
+        [ -n "$RECOVER_DB" ] && [ -d "$RECOVER_DB/${RECOVER_KEYS[$i]}" ] || continue
+        log "putting the newer databases on top"
+        # `cat >` keeps owner and mode of the file from the archive; an old -wal must not be replayed into the new file
+        # shellcheck disable=SC2016  # expands in the container
+        docker run --rm -v "${RECOVER_VOLS[$i]}":/data -v "$RECOVER_DB/${RECOVER_KEYS[$i]}":/in:ro alpine:3 sh -euc '
+            cd /in; find . -type f >/tmp/list
+            while IFS= read -r f; do
+                [ -f "/data/$f" ] && [ ! -L "/data/$f" ] || { echo "WARN: not in the archive, skipped: $f"; continue; }
+                cat "$f" >"/data/$f"; rm -f "/data/$f-wal" "/data/$f-shm" "/data/$f-journal"
+            done </tmp/list'
     done
 
     chmod 600 "$snap_env"
@@ -465,8 +597,9 @@ cmd_recover() {
 case "${1:-run}" in
     run)     cmd_run ;;
     offsite) cmd_offsite ;;
+    db)      cmd_db ;;
     restore) cmd_restore ;;
     test)    cmd_test ;;
     recover) cmd_recover "${2:-}" ;;
-    *)       echo "usage: $0 [run|offsite|restore|test|recover [snapshot-id]]" >&2; exit 2 ;;
+    *)       echo "usage: $0 [run|db|offsite|restore|test|recover [snapshot-id]]" >&2; exit 2 ;;
 esac

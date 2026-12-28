@@ -117,7 +117,7 @@ section "5. fail2ban"
 if have fail2ban-client && fail2ban-client ping >/dev/null 2>&1; then
     ok "fail2ban running"
     status=$(fail2ban-client status 2>/dev/null)
-    for jail in sshd traefik-dashboard traefik-vaultwarden; do
+    for jail in sshd traefik-vaultwarden traefik-n8n; do
         if grep -qE "Jail list:.*(^|[[:space:],])$jail([[:space:],]|$)" <<<"$status"; then
             ok "jail $jail loaded"
             actions=$(fail2ban-client get "$jail" actions 2>/dev/null)
@@ -159,6 +159,10 @@ if [ -r "$SECRETS_DIR/restic.env" ]; then
         if has_var "$SECRETS_DIR/restic.env" "$v"; then ok "restic.env sets $v"; else warn "restic.env does not set $v (healthchecks check will never turn green)"; fi
     done
 fi
+if [ -r "$SECRETS_DIR/restic.env" ]; then
+    if grep -qE '^[[:space:]]*(export[[:space:]]+)?RESTIC_APPEND_ONLY=.?1' "$SECRETS_DIR/restic.env"; then ok "restic.env: append-only storage"
+    else warn "restic.env does not set RESTIC_APPEND_ONLY=1: a break-in here can delete the offsite backups (docs/offsite-storage.md)"; fi
+fi
 if [ -r "$SECRETS_DIR/alert.env" ]; then
     for v in TG_BOT_TOKEN TG_CHAT_ID HEALTHCHECKS_URL; do
         if has_var "$SECRETS_DIR/alert.env" "$v"; then ok "alert.env sets $v"; else warn "alert.env does not set $v"; fi
@@ -169,13 +173,15 @@ stray=$(find "$STACK_DIR" -maxdepth 2 \( -name '*.env' -o -name '.env.*' \) ! -n
 if [ -z "$stray" ]; then ok "no stray env files in the repo directory"; else bad "stray env file(s) in the repo dir (move to $SECRETS_DIR or delete): $(tr '\n' ' ' <<<"$stray")"; fi
 if [ -f "$STACK_DIR/.env" ]; then
     got=$(stat -c '%a' "$STACK_DIR/.env")
+    if has_var "$STACK_DIR/.env" VAULTWARDEN_ADMIN_TOKEN; then warn "Vaultwarden /admin is on (make vault-admin-off when the users are invited)"
+    else ok "Vaultwarden /admin is off"; fi
     case "$got" in 600|400) ok ".env mode $got" ;; *) bad ".env mode is $got (want 600: chmod 600 .env)" ;; esac
 fi
 
 # --- 7. cron -----------------------------------------------------------------
 section "7. Scheduled jobs"
 n=$(crontab -l 2>/dev/null | grep -cE 'scripts/(backup|health-alert)\.sh')
-if [ "$n" -eq 3 ]; then ok "root cron has 3 eigenstack jobs"; else bad "root cron has $n eigenstack jobs (want 3; docs/host-setup.md §7)"; fi
+if [ "$n" -eq 4 ]; then ok "root cron has 4 eigenstack jobs"; else bad "root cron has $n eigenstack jobs (want 4; docs/host-setup.md §7)"; fi
 admin="${SUDO_USER:-}"
 if [ -n "$admin" ] && [ "$admin" != root ]; then
     if grep -q 'scripts/' <<<"$(crontab -u "$admin" -l 2>/dev/null)"; then

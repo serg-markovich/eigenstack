@@ -12,5 +12,12 @@ Decisions of this repo with their reasons. Do not reverse one without asking the
 - Failover is manual: alerts detect, a human runs one restore command. Auto-failover on a false "server dead" leaves
   two instances accepting writes — worse than downtime.
 - Mail only through an SMTP relay (client's mailbox or a transactional service); never run a mail server.
+- 2026-12-28: Traefik dashboard only on the loopback, reached through an SSH tunnel. Instead of a VPN: WireGuard needs a kernel module that
+  OpenVZ hosts lack, Tailscale adds a third party, and SSH with keys is needed anyway.
+- 2026-12-28: One Docker network per service, shared only with Traefik. Instead of one common network, where a compromised service
+  reaches all others. Costs three lines per new service.
+- 2026-12-28: Hourly SQLite online copies through restic. Instead of Litestream: one more container per database and its own restore path,
+  for a gain (seconds instead of an hour) that this size does not need. n8n stays on SQLite for the same reason.
+- 2026-12-28: `RESTIC_APPEND_ONLY` is a switch, off by default, because storage that allows deletes needs pruning from the server.
 - Script tests are plain bash with mocks on `PATH`, run only in an isolated throw-away container (`make test`),
   so a forgotten mock can never reach the live stack or host.

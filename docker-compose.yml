@@ -16,9 +16,20 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
+# Every container starts without Linux capabilities and gets back only what it needs (cap_add);
+# pids_limit stops a runaway process from taking the host down.
+x-hardening: &hardening
+  cap_drop: [ALL]
+  pids_limit: 512
+  security_opt:
+    - no-new-privileges:true
+
+# One network per service, shared only with Traefik: a compromised service cannot reach the others directly.
 networks:
-  eigen-web:
-    name: eigen-web
+  eigen-vaultwarden:
+    name: eigen-vaultwarden
+  eigen-n8n:
+    name: eigen-n8n
   eigen-docker-proxy:
     name: eigen-docker-proxy
     internal: true   # no internet access — security
@@ -35,10 +46,13 @@ services:
   # Only exposes read-only container/network APIs
   # ---------------------------------------------------------------------------
   socket-proxy:
+    <<: *hardening
     # Upstream deprecated versioned tags after v0.5.0; `3.4` = rolling weekly build on haproxy 3.4.
     # Pinned by digest for reproducibility; Dependabot bumps the digest.
     image: tecnativa/docker-socket-proxy:3.4@sha256:176254e4ac5b6d95baa498748b832b7473708154724c5208fbb788efa38a5c28
     container_name: eigenstack-socket-proxy
+    read_only: true
+    tmpfs: [/run, /tmp]
     restart: unless-stopped
     networks:
       - eigen-docker-proxy
@@ -56,25 +70,30 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-    security_opt:
-      - no-new-privileges:true
 
   # ---------------------------------------------------------------------------
   # Traefik v3
   # Reverse proxy + automatic TLS (Let's Encrypt)
   # ---------------------------------------------------------------------------
   traefik:
+    <<: *hardening
     image: traefik:v3.8.3
     container_name: eigenstack-traefik
+    read_only: true
+    cap_add:
+      - NET_BIND_SERVICE   # ports 80/443
+      - DAC_OVERRIDE       # root in the container writes logs/ and certs/, which may belong to the host user
     restart: unless-stopped
     depends_on:
       - socket-proxy
     networks:
-      - eigen-web
       - eigen-docker-proxy
+      - eigen-vaultwarden
+      - eigen-n8n
     ports:
       - "80:80"
       - "443:443"
+      - "127.0.0.1:8081:8081"   # dashboard
     volumes:
       - ./traefik/traefik.yml:/traefik.yml:ro
       - ./traefik/dynamic/:/dynamic/:ro
@@ -84,13 +103,13 @@ services:
       - TZ=${TZ}
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.dashboard.rule=Host(`${TRAEFIK_DASHBOARD_HOST}`)"
+      # dashboard: own entrypoint, published on the loopback of the host only -> SSH tunnel (README "Traefik dashboard").
+      # The password stays: the other containers can reach this entrypoint.
+      - "traefik.http.routers.dashboard.rule=PathPrefix(`/`)"
       - "traefik.http.routers.dashboard.service=api@internal"
-      - "traefik.http.routers.dashboard.tls=true"
-      - "traefik.http.routers.dashboard.tls.certresolver=le"
       - "traefik.http.routers.dashboard.middlewares=dashboard-auth"
       - "traefik.http.middlewares.dashboard-auth.basicauth.users=${TRAEFIK_DASHBOARD_AUTH}"
-      - "traefik.http.routers.dashboard.entrypoints=websecure"
+      - "traefik.http.routers.dashboard.entrypoints=admin"
     logging: *default-logging
     mem_limit: 256m
     healthcheck:
@@ -98,8 +117,8 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-    security_opt:
-      - no-new-privileges:true
+      start_period: 30s
+      start_interval: 2s
 
   # ---------------------------------------------------------------------------
   # Vaultwarden
@@ -107,11 +126,16 @@ services:
   # Lightweight (~10MB), DSGVO-friendly
   # ---------------------------------------------------------------------------
   vaultwarden:
+    <<: *hardening
     image: vaultwarden/server:1.38.0
     container_name: eigenstack-vaultwarden
+    read_only: true
+    tmpfs: [/tmp]
+    cap_add:
+      - NET_BIND_SERVICE   # port 80
     restart: unless-stopped
     networks:
-      - eigen-web
+      - eigen-vaultwarden
     volumes:
       - vaultwarden-data:/data
     environment:
@@ -120,6 +144,12 @@ services:
       - ADMIN_TOKEN=${VAULTWARDEN_ADMIN_TOKEN}
       - SIGNUPS_ALLOWED=false    # disable public registration
       - LOG_LEVEL=warn
+      # mail is off while SMTP_HOST is not set in .env (names without a value are passed only when set)
+      - SMTP_HOST
+      - SMTP_PORT
+      - SMTP_FROM
+      - SMTP_USERNAME
+      - SMTP_PASSWORD
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.vaultwarden.rule=Host(`${VAULTWARDEN_HOST}`)"
@@ -128,10 +158,15 @@ services:
       - "traefik.http.routers.vaultwarden.entrypoints=websecure"
       - "traefik.http.routers.vaultwarden.service=vaultwarden"
       - "traefik.http.services.vaultwarden.loadbalancer.server.port=80"
+    healthcheck:                # the check of the image, but quick after a start: Traefik routes only to healthy containers
+      test: ["CMD", "/healthcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
     logging: *default-logging
     mem_limit: 256m
-    security_opt:
-      - no-new-privileges:true
 
   # ---------------------------------------------------------------------------
   # n8n — workflow automation
@@ -139,11 +174,12 @@ services:
   # user management.
   # ---------------------------------------------------------------------------
   n8n:
+    <<: *hardening
     image: n8nio/n8n:3.7.6
     container_name: eigenstack-n8n
     restart: unless-stopped
     networks:
-      - eigen-web
+      - eigen-n8n
     volumes:
       - n8n-data:/home/node/.n8n
     environment:
@@ -154,6 +190,12 @@ services:
       - WEBHOOK_URL=https://${N8N_HOST}/
       - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY}
       - N8N_SECURE_COOKIE=true
+      - N8N_SMTP_HOST=${SMTP_HOST:-}      # empty = no mail
+      - N8N_SMTP_PORT=${SMTP_PORT:-587}
+      - N8N_SMTP_SSL=false                # STARTTLS on 587, like Vaultwarden
+      - N8N_SMTP_USER=${SMTP_USERNAME:-}
+      - N8N_SMTP_PASS=${SMTP_PASSWORD:-}
+      - N8N_SMTP_SENDER=${SMTP_FROM:-}
       - N8N_PROXY_HOPS=1          # behind Traefik: trust X-Forwarded-For for client IPs
     labels:
       - "traefik.enable=true"
@@ -170,6 +212,5 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 30s
-    security_opt:
-      - no-new-privileges:true
+      start_period: 60s
+      start_interval: 2s
