@@ -1,7 +1,7 @@
 # eigenstack — plan
 
 ## Now
-MAINTENANCE. Stack: Traefik v3.8.3, socket-proxy `3.4` (digest-pinned), Vaultwarden 1.38.0, n8n 3.7.6.
+MAINTENANCE. Stack: Traefik v3.8.3, socket-proxy `3.4` (digest-pinned), Vaultwarden 1.38.0, n8n 3.7.6 with its runner.
 All `healthy`; `make smoke` and `restore-test` green. Host jobs: `docs/host-setup.md` §7; monitoring: README "Monitoring".
 CI installs, breaks, recovers and upgrades the real stack: `tests/stack.sh`. Report for the client: `make report`.
 Host-specific details (provider, versions, resources) are kept outside the repo.
@@ -14,23 +14,9 @@ change whoever operates it. Between two ways take the one that is simpler and mo
 - The owner's VPS is staging: updates are tested there, others install a tagged release.
 - Every session must stay usable for a single self-hoster too.
 
-Order: release → n8n → services as add-ons → first client.
+Order: services as add-ons → first client.
 
 One numbered session = one conversation, in order unless the owner picks another. Procedure: the `/session` skill.
-
-## Session 3 — release v2.0.0
-Not before 2027-01-04 (a week on the owner's VPS since 2026-12-28). Why 2.0.0 and not 1.3.0: the upgrade needs steps by hand on the server and the
-public dashboard address is gone. The upgrade from v1.2.0 with data and a workflow, and the way back, are
-tested on the VM by the written steps (`docs/updating.md` §5) and in CI (`tests/stack.sh upgrade`).
-1. VPS: `make smoke` and `sudo make host-audit` without ❌, the nightly backups of the week are there, `sudo make -s report` reads right,
-   `docker compose logs n8n | grep 'cannot run on this instance'` prints nothing.
-2. `CHANGELOG.md`: `[Unreleased]` → `[2.0.0] - <date>`. README "Status": `v2.0.0`. `docs/host-setup.md` §1: clone with `--branch v2.0.0`.
-3. `git tag -a v2.0.0`, GitHub release. Text: the CHANGELOG section, its first two paragraphs are the summary.
-Self-hosters and clients then install tags, not `main`, and `tests/stack.sh upgrade` starts from the new tag by itself.
-
-## Session 4 — n8n ready for real use
-Built, waits as an open PR (`feat/n8n-runner`) for the release of v2.0.0. After the release: put the CHANGELOG text of the PR under `[Unreleased]`,
-run `tests/stack.sh upgrade` again (it then starts from v2.0.0), test the branch on the VPS (`docs/updating.md` §2), merge.
 
 ## Session 5 — services as add-ons
 One file per service (`services/vaultwarden.yml`, `services/n8n.yml` with its runner), chosen in `.env` through `COMPOSE_FILE`; `docker-compose.yml` keeps Traefik and

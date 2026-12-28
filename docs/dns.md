@@ -2,10 +2,10 @@
 
 ## Records
 
-Production uses a wildcard record: `*.eigenstack.<your-domain>` → server IP (A record).
+Production uses a wildcard record: `*.<your-domain>` → server IP (A record).
 
 - Wildcard covers all current and future subdomains — a new service needs **no DNS step**.
-- Alternative: individual A records per host (`vault.`, `traefik.`, ...) — works, but every new service needs a record.
+- Alternative: individual A records per host (`vault.`, `n8n.`, ...) — works, but every new service needs a record.
 
 ## Cloudflare proxy: use DNS only
 

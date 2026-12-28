@@ -13,7 +13,7 @@ adduser <admin> && usermod -aG sudo <admin>            # as root, once; then wor
 curl -fsSL https://get.docker.com | sudo sh             # Docker Engine + Compose v2
 sudo usermod -aG docker "$(id -un)"                    # log out/in afterwards
 sudo apt install -y make git restic apache2-utils      # apache2-utils = htpasswd for the dashboard login
-git clone https://github.com/serg-markovich/eigenstack.git && cd eigenstack
+git clone --branch v2.0.0 https://github.com/serg-markovich/eigenstack.git && cd eigenstack   # newest release
 install -d -m 755 backups logs logs/traefik && touch logs/traefik/access.log
 ```
 
@@ -129,7 +129,6 @@ sed -e "s#/path/to/eigenstack#$PWD#g" -e "s#YOUR_USER#$(id -un)#g" scripts/logro
 sudo logrotate -d /etc/logrotate.d/eigenstack 2>&1 | grep -iE 'error|considering'
 ```
 
-If an older `/etc/logrotate.d/traefik-access` exists, delete it (same file in two configs = logrotate error).
 Container logs are rotated by Docker (`x-logging` in compose); `make update` prunes unused images.
 
 ## 9. Timezone (optional)
@@ -142,16 +141,6 @@ sudo timedatectl set-timezone Europe/Berlin && sudo systemctl restart fail2ban
 
 ## 10. Deploys: manual by design
 
-Updates are pulled by hand — procedure in [updating.md](updating.md). Auto-deploy from GitHub Actions
-(push to `main` → SSH into the VPS) is possible but **not recommended** here:
-
-- The CI key must log in as a user that can run Docker. `docker` group = root-equivalent, so a leaked secret,
-  a compromised third-party action or a bad workflow change means full control of the server.
-- The runner connects from changing cloud IPs, so SSH has to stay open to the world (more brute-force noise).
-- Nothing takes a backup before a risky bump (e.g. an n8n major) or checks health afterwards.
-- A public repo makes workflow mistakes visible to everyone.
-
-If you still want it: dedicated non-admin user, key restricted in `authorized_keys` with `command="..."` to one
-deploy script, no `docker` group membership beyond what that script needs (prefer a socket-proxy-style limited API),
-secret scoped to a protected `production` environment with required reviewer, `make backup` before `make update`.
-A lighter alternative is a timer on the VPS that only **notifies** (Telegram) about new commits on `main`.
+Updates are pulled by hand: [updating.md](updating.md). No auto-deploy from GitHub Actions: its key would need the `docker` group, which is
+root-equivalent, so a leaked secret or a bad action would own the server, SSH would have to stay open for changing cloud IPs, and nothing
+would take a backup first. A timer on the VPS that only **notifies** about new releases is fine.

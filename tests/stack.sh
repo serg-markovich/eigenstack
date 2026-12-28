@@ -5,7 +5,7 @@
 # Usage: EIGEN_STACK_TEST=1 tests/stack.sh [full | upgrade [git-ref]]
 #   full     new install, users, backup, restore test, loss of everything, recovery (default)
 #   upgrade  start an older version (default: the newest tag) with data and a workflow, back it up, switch to this tree,
-#            check both, then go back to the old version with that backup (docs/updating.md §3 and §5)
+#            check both, then go back to the old version with that backup (docs/updating.md §3)
 # KEEP=1 leaves the stack and its folder for a look afterwards.
 # Needs: docker, python3, openssl, curl, sudo, restic; htpasswd for `full`; git with tags for `upgrade`.
 set -euo pipefail

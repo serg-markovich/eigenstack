@@ -1,6 +1,6 @@
 ---
 name: session
-description: Run one numbered session from docs/plan.md (data safety, databases, users and mail, VPN, ...) from reading the plan to the owner's deploy. Use when the owner asks to start or continue a session.
+description: Run one numbered session from docs/plan.md from reading the plan to the owner's deploy. Use when the owner asks to start or continue a session.
 ---
 
 # /session <N>

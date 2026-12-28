@@ -4,30 +4,14 @@ Host-level (not in Docker). Two jails read the Traefik JSON access log:
 - `traefik-vaultwarden` — repeated failed logins (`POST /identity/connect/token` → 400).
 - `traefik-n8n` — repeated failed logins (`POST /rest/login` → 401).
 
-## Install
+Install: [host-setup.md §5](host-setup.md#5-fail2ban). Two settings of the Traefik jails:
 
-```bash
-sudo apt update && sudo apt install fail2ban
-sudo cp fail2ban/filter.d/traefik-*.conf /etc/fail2ban/filter.d/
-sudo cp fail2ban/jail.d/*.conf /etc/fail2ban/jail.d/   # traefik-* jails + sshd override (iptables instead of nftables)
-```
-
-## Configure the jail
-
-Edit `logpath` in **both** `/etc/fail2ban/jail.d/traefik-n8n.conf` and `traefik-vaultwarden.conf`:
-
-```text
-logpath = /path/to/eigenstack/logs/traefik/access.log   # real path — or run from the repo dir:
-#   sudo sed -i "s#/path/to/eigenstack#$PWD#" /etc/fail2ban/jail.d/traefik-*.conf
-backend = auto
-```
-
-- `backend = auto` — fail2ban polls the file. Required: Ubuntu's default `systemd` backend only reads journald, and the access log is a plain file.
-- Optional: `ignoreip = 127.0.0.1/8 ::1 <your-ip>` to avoid self-lockout.
+- `backend = auto`: fail2ban polls the file. Ubuntu's default `systemd` backend only reads journald.
+- Optional: `ignoreip = 127.0.0.1/8 ::1 <your-ip>`, so that you do not lock yourself out.
 
 ## Why `chain = DOCKER-USER`
 
-Traffic to Docker-published ports (80/443) is DNAT'ed and routed through the `FORWARD` chain, never `INPUT`. Ubuntu's default `banaction = nftables` (from `defaults-debian.conf`) and the plain iptables default (`chain = INPUT`) therefore ban **nothing** for container traffic — the jail counts failures and reports bans, but the IP keeps connecting. (On the reference VPS the stock nftables action additionally failed outright: `add rule inet f2b-table ... @addr-set-...` → `No such file or directory`, logged as `Failed to execute ban`.) The jails here override this with `banaction = iptables-multiport` + `chain = DOCKER-USER`, which Docker evaluates first for forwarded packets.
+Traffic to Docker-published ports (80/443) is DNAT'ed and routed through the `FORWARD` chain, never `INPUT`. Ubuntu's default `banaction = nftables` (from `defaults-debian.conf`) and the plain iptables default (`chain = INPUT`) therefore ban **nothing** for container traffic — the jail counts failures and reports bans, but the IP keeps connecting. The jails here override this with `banaction = iptables-multiport` + `chain = DOCKER-USER`, which Docker evaluates first for forwarded packets.
 
 Good to know:
 - The `f2b-<jail>` chain and its `DOCKER-USER` jump are created **lazily, on the first ban**. Right after start `iptables -S | grep f2b` is empty — that is normal. Prove the mechanism with a harmless test ban (see below).
