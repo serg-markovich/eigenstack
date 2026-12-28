@@ -2,7 +2,7 @@
 
 Public repo. Self-hosted cloud on a VPS: Docker Compose v2 with Traefik v3 (auto-TLS),
 docker-socket-proxy, Vaultwarden, n8n; fail2ban + logrotate on the host; restic → offsite storage backups.
-Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
+Infra only: YAML, Makefile, shell scripts. Technology only: nothing about clients, offers, prices or sales, also not in commits and PRs. Target: Ubuntu 24.04 VPS.
 
 ## Never
 - Never track `traefik/certs/` (acme.json), `backups/`, `logs/`.
@@ -20,7 +20,7 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 - Backups: `sudo make backup` · `sudo make db-backup` · `sudo make restore-test` · `make offsite` / `make restore` · fresh install only: `sudo make recover` (all via `scripts/backup.sh`)
 - Test VM (local, no live stack): `tests/vm.sh`, guide `docs/test-vm.md`
 - Real stack, only in the VM or CI: `EIGEN_STACK_TEST=1 tests/stack.sh [full|single|upgrade]` (deletes the stack of its machine)
-- Report for the client, German: `sudo make report` (read-only)
+- Report in plain German for a non-technical owner: `sudo make report` (read-only)
 - Host: `sudo make host-audit` (read-only) · `bash scripts/health-alert.sh`
 
 ## Where things live

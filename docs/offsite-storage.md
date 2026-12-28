@@ -12,7 +12,7 @@ backup, so rotate all secrets after a break-in. `backup.sh` supports this with `
 The server's key can only add data, a restore after an attack is a normal `restic restore <id>`, the price is fixed and low, and there is no
 second server to maintain. A data processing agreement is available in the customer account.
 
-1. One Storage Box per client. A sub-account for the server, whose `.ssh/authorized_keys` holds only this line:
+1. One Storage Box per server. A sub-account for the server, whose `.ssh/authorized_keys` holds only this line:
    `restrict,command="rclone serve restic --stdio --append-only <repo>" ssh-ed25519 …`
 2. Install that key by uploading the file, not with `install-ssh-key`, which adds it without the forced command.
 3. The admin laptop uses the main account with its own key: `forget`, `prune`, `check`, `restic copy`.

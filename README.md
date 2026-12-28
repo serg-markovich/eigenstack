@@ -179,6 +179,10 @@ volume until `docker volume rm eigenstack_<volume>`.
 - **A break-in on the server can reach the backups.** The server holds the storage key and the restic password, so an attacker can
   read every backup, and delete them all if the key may delete. Use append-only storage with `RESTIC_APPEND_ONLY=1`:
   [docs/offsite-storage.md](docs/offsite-storage.md). Tested with a local append-only server, not yet with a storage provider.
+- **PostgreSQL and other database servers are not covered yet:** a service of your own that uses one gets the daily archive of its volume, but no hourly copy,
+  and `make restore-test` and `make report` do not notice damaged data in it. Make and test your own `pg_dump` until then.
+- **Your own compose files are not in the backup** (`compose.<name>.yml` that is not part of this repo, `docker-compose.override.yml`). Keep them in a git repository
+  of your own: `make recover` needs them back in the folder first.
 - **No mail by default:** set `SMTP_*` in `.env` for Vaultwarden invitations and n8n password resets.
 - **One server:** no failover. A dead host means downtime until you recover by hand.
 - **SSH is public**, protected by keys only and fail2ban. There is no VPN.

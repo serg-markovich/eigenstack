@@ -11,7 +11,7 @@ Decisions of this repo with their reasons. Do not reverse one without asking the
 - n8n majors are done by hand, not by Dependabot (`.github/dependabot.yml` ignore); see `docs/updating.md`.
 - Failover is manual: alerts detect, a human runs one restore command. Auto-failover on a false "server dead" leaves
   two instances accepting writes — worse than downtime.
-- Mail only through an SMTP relay (client's mailbox or a transactional service); never run a mail server.
+- Mail only through an SMTP relay (an existing mailbox or a transactional service); never run a mail server.
 - 2026-12-28: Traefik dashboard only on the loopback, reached through an SSH tunnel. Instead of a VPN: WireGuard needs a kernel module that
   OpenVZ hosts lack, Tailscale adds a third party, and SSH with keys is needed anyway.
 - 2026-12-28: One Docker network per service, shared only with Traefik. Instead of one common network, where a compromised service
