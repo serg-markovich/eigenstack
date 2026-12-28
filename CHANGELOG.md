@@ -3,6 +3,11 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+
+## [2.1.0] - 2026-12-28
+Run only the services you need, and a product of your own next to them: PostgreSQL is backed up and tested, and a new version that does not work goes
+back by itself. The upgrade from v2.0.0 is the normal one; steps and the way back: [release notes](https://github.com/serg-markovich/eigenstack/releases/tag/v2.1.0).
+
 ### Added
 - Choose the services: `COMPOSE_FILE` in `.env` runs, for example, only the password manager. Without it everything runs as before, and an update
   recreates no container because of this change: [README](README.md#choosing-services).

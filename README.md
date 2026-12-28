@@ -11,7 +11,7 @@ and automations on one server of their own.
 
 Technically: one VPS with Docker Compose and Traefik v3. Every claim below was verified on the live server, not just configured.
 
-**Status:** MAINTENANCE — deployed, `v2.0.0`. Services today: Vaultwarden, n8n; [run only the ones you need](#choosing-services).
+**Status:** MAINTENANCE — deployed, `v2.1.0`. Services today: Vaultwarden, n8n; [run only the ones you need](#choosing-services).
 
 ## What you get
 

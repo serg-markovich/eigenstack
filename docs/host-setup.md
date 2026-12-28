@@ -13,7 +13,7 @@ adduser <admin> && usermod -aG sudo <admin>            # as root, once; then wor
 curl -fsSL https://get.docker.com | sudo sh             # Docker Engine + Compose v2
 sudo usermod -aG docker "$(id -un)"                    # log out/in afterwards
 sudo apt install -y make git restic apache2-utils      # apache2-utils = htpasswd for the dashboard login
-git clone --branch v2.0.0 https://github.com/serg-markovich/eigenstack.git && cd eigenstack   # newest release
+git clone --branch v2.1.0 https://github.com/serg-markovich/eigenstack.git && cd eigenstack   # newest release
 install -d -m 755 backups logs logs/traefik && touch logs/traefik/access.log
 ```
 

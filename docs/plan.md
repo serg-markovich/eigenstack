@@ -1,9 +1,10 @@
 # eigenstack — plan
 
 ## Now
-MAINTENANCE. Stack: Traefik v3.8.3, socket-proxy `3.4` (digest-pinned), Vaultwarden 1.38.0, n8n 3.7.6 with its runner.
+MAINTENANCE, `v2.1.0`. Stack: Traefik v3.8.3, socket-proxy `3.4` (digest-pinned), Vaultwarden 1.38.0, n8n 3.7.6 with its runner.
 One compose file per service, chosen with `COMPOSE_FILE` in `.env` (default: all): README "Choosing services".
 All `healthy`; `make smoke` and `restore-test` green. Host jobs: `docs/host-setup.md` §7; monitoring: README "Monitoring".
+A product of your own: template, releases and backup in `docs/own-product.md`.
 CI installs, breaks, recovers and upgrades the real stack, also with an example product on PostgreSQL: `tests/stack.sh`. Report in plain German: `make report`.
 Host-specific details (provider, versions, resources) are kept outside the repo.
 
@@ -13,16 +14,6 @@ A small, tested base for one server that anyone can run, check and take over. Be
 - **A public base, never forked:** a server is a checkout of a release tag; everything of its own is in `.env` and in own compose files.
 - The author's VPS is staging: updates are tested there, others install a tagged release.
 - This repo holds only the technology and stays usable for a single self-hoster.
-
-One numbered session = one conversation, in order unless the owner picks another. Procedure: the `/session` skill.
-
-## Session 7 — running a product of one's own
-- Template for API, worker, PostgreSQL and Redis, starting from `tests/stack-product/compose.app.yml`, which runs in CI. PostgreSQL does not start with the hardening of `docs/service-template.yml`: it needs
-  `user: "70:70"` (alpine image) and a tmpfs for `/run/postgresql`. The database gets an internal network without Traefik.
-- `make smoke` is red for a healthy product: a worker without a healthcheck, an API that answers 404 on `/`. A label for the path to check.
-- Release of a new version: one command that changes the tag, checks the result and can go back. Changing the tag by hand works, 2–3 s of 404.
-- Daily backup stops the database: the API answered 500, then 404, for 13 s with an almost empty database, longer with real data. Decide whether
-  `pg_dump` can replace the stop for PostgreSQL.
 
 ## Later
 - Offsite storage that refuses deletes — **trigger: before the first real passwords or data of others; not needed for development.** The repo supports it
