@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
 
       - name: Validate compose config (placeholder env)
-        run: docker compose --env-file .env.example config --quiet
+        run: cp .env.example .env && make verify && rm .env
 
       - name: Shellcheck scripts (pinned version, see Makefile)
         run: make lint

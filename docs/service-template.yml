@@ -1,0 +1,59 @@
+# Template for a new service. Copy it to compose.<name>.yml in the main folder and replace <name>, <NAME>, <image>:<version>, <port>.
+# Steps: README "Adding & removing services". `make verify` checks this file.
+
+# Same block in every compose.*.yml: YAML anchors do not reach across files
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+x-hardening: &hardening
+  cap_drop: [ALL]
+  pids_limit: 512
+  security_opt:
+    - no-new-privileges:true
+
+networks:
+  eigen-<name>:
+    name: eigen-<name>
+
+volumes:                                 # only if it keeps state; it is backed up automatically
+  <name>-data:
+
+services:
+
+  traefik:
+    networks:
+      - eigen-<name>
+
+  # ---------------------------------------------------------------------------
+  # <name> — what it does, in one line
+  # ---------------------------------------------------------------------------
+  <name>:
+    <<: *hardening                       # no capabilities; if it fails to start, add only what it needs with `cap_add`
+    image: <image>:<version>             # current stable release from the upstream releases page (check the major)
+    container_name: eigenstack-<name>
+    restart: unless-stopped
+    networks:
+      - eigen-<name>
+    volumes:
+      - <name>-data:/data                # only if it keeps state
+    environment:
+      - TZ=${TZ}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.<name>.rule=Host(`${<NAME>_HOST}`)"
+      - "traefik.http.routers.<name>.tls=true"
+      - "traefik.http.routers.<name>.tls.certresolver=le"
+      - "traefik.http.routers.<name>.entrypoints=websecure"
+      - "traefik.http.routers.<name>.service=<name>"
+      - "traefik.http.services.<name>.loadbalancer.server.port=<port>"   # port the app listens on inside the container
+    logging: *default-logging
+    mem_limit: 256m                      # starting point; adjust after watching `docker stats`
+    healthcheck:                         # drop only if the image has its own HEALTHCHECK
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:<port>/"]   # use a tool the image contains
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s                 # Traefik routes only to healthy containers: quick checks = short restarts

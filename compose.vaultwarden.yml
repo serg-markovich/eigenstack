@@ -1,0 +1,74 @@
+# Vaultwarden, added to compose.core.yml
+
+# Same block in every compose.*.yml: YAML anchors do not reach across files
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+x-hardening: &hardening
+  cap_drop: [ALL]
+  pids_limit: 512
+  security_opt:
+    - no-new-privileges:true
+
+networks:
+  eigen-vaultwarden:
+    name: eigen-vaultwarden
+
+volumes:
+  vaultwarden-data:
+
+services:
+
+  traefik:
+    networks:
+      - eigen-vaultwarden
+
+  # ---------------------------------------------------------------------------
+  # Vaultwarden
+  # Self-hosted Bitwarden-compatible password manager
+  # Lightweight (~10MB), DSGVO-friendly
+  # ---------------------------------------------------------------------------
+  vaultwarden:
+    <<: *hardening
+    image: vaultwarden/server:1.38.0
+    container_name: eigenstack-vaultwarden
+    read_only: true
+    tmpfs: [/tmp]
+    cap_add:
+      - NET_BIND_SERVICE   # port 80
+    restart: unless-stopped
+    networks:
+      - eigen-vaultwarden
+    volumes:
+      - vaultwarden-data:/data
+    environment:
+      - TZ=${TZ}
+      - DOMAIN=https://${VAULTWARDEN_HOST}
+      - ADMIN_TOKEN=${VAULTWARDEN_ADMIN_TOKEN}
+      - SIGNUPS_ALLOWED=false    # disable public registration
+      - LOG_LEVEL=warn
+      # mail is off while SMTP_HOST is not set in .env (names without a value are passed only when set)
+      - SMTP_HOST
+      - SMTP_PORT
+      - SMTP_FROM
+      - SMTP_USERNAME
+      - SMTP_PASSWORD
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.vaultwarden.rule=Host(`${VAULTWARDEN_HOST}`)"
+      - "traefik.http.routers.vaultwarden.tls=true"
+      - "traefik.http.routers.vaultwarden.tls.certresolver=le"
+      - "traefik.http.routers.vaultwarden.entrypoints=websecure"
+      - "traefik.http.routers.vaultwarden.service=vaultwarden"
+      - "traefik.http.services.vaultwarden.loadbalancer.server.port=80"
+    healthcheck:                # the check of the image, but quick after a start: Traefik routes only to healthy containers
+      test: ["CMD", "/healthcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    logging: *default-logging
+    mem_limit: 256m

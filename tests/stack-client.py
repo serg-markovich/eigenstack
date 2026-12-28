@@ -7,10 +7,12 @@ workflow                create and publish a workflow: webhook -> Code node -> a
 run                     call that webhook from outside and check what the Code node made of it
 runner <secret>         Python runs (only the runner has it), and JavaScript that looks for the environment does not find the secret of n8n
 admin-off               Vaultwarden /admin is switched off
+N8N=0 in the environment: `users`, `add` and `check` leave n8n out (a server with Vaultwarden alone)
 """
 import base64
 import http.cookiejar
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -18,6 +20,7 @@ import urllib.parse
 import urllib.request
 
 VAULT, N8N = "https://vault.eigen.test", "https://n8n.eigen.test"
+WITH_N8N = os.environ.get("N8N") != "0"
 MAIL, N8N_PASSWORD = "first@eigen.test", "StackTest123"
 
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -105,12 +108,15 @@ def users(admin_password):
     need("Vaultwarden admin login", request(VAULT + "/admin", {"token": admin_password}, form=True))
     need("invitation", request(VAULT + "/admin/invite", {"email": MAIL}))
     need("registration with the invitation", register(MAIL))
-    n8n("n8n owner", "/rest/owner/setup", {"email": MAIL, "firstName": "Stack", "lastName": "Test", "password": N8N_PASSWORD})
+    if WITH_N8N:
+        n8n("n8n owner", "/rest/owner/setup", {"email": MAIL, "firstName": "Stack", "lastName": "Test", "password": N8N_PASSWORD})
 
 
 def add(number):
     auth = vault_login()
     need("vault folder " + number, request(VAULT + "/api/folders", {"name": CIPHER}, headers=auth))
+    if not WITH_N8N:
+        return
     n8n_login()
     n8n("n8n credential " + number, "/rest/credentials", {
         "name": "stack-" + number, "type": "httpBasicAuth", "data": {"user": "u", "password": "stack-secret-" + number}})
@@ -119,6 +125,11 @@ def add(number):
 def check(number):
     auth = vault_login()
     folders = len(json.loads(need("vault sync", request(VAULT + "/api/sync", headers=auth)))["folders"])
+    if not WITH_N8N:
+        if folders != int(number):
+            sys.exit("❌ want %s, got %d vault folders" % (number, folders))
+        print("✅ all data there: %s vault folder(s)" % number)
+        return
     n8n_login()
     credentials = len(json.loads(n8n("n8n credentials", "/rest/credentials"))["data"])
     if (folders, credentials) != (int(number), int(number)):

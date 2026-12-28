@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # Image tags in docker-compose.yml (pinned versions → update PRs)
+  # Image tags in compose.*.yml (pinned versions → update PRs). Dependabot reads only files with "compose" in the name, in this folder
   - package-ecosystem: docker-compose
     directory: /
     schedule:

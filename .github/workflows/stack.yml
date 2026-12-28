@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - docker-compose.yml
+      - compose.*.yml
       - .env.example
       - Makefile
       - scripts/**
@@ -26,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [full, upgrade]
+        mode: [full, single, upgrade]
     name: ${{ matrix.mode }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15

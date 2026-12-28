@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Post-update smoke test: is the running stack really what compose says, and does it work from outside?
 # Usage: make smoke [SINCE=30m]   (no sudo; read-only; run on the VPS after `make update` / a service bump)
-#   1. every compose service running the image tag from docker-compose.yml, healthy (waits up to WAIT=120s), 0 restarts
+#   1. every compose service running the image tag from the compose files, healthy (waits up to WAIT=120s), 0 restarts
 #   2. no error/panic/fatal lines in container logs since $SINCE
 #   3. every Traefik Host(): HTTPS answers (<500, not 404), valid cert, days left; HTTP redirects to HTTPS
 #      (waits up to WAIT for a certificate or a page that is not there yet)

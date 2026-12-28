@@ -284,6 +284,7 @@ case_restore_test_ok() {
     expect "leftover project removed once" [ "$(grep -c 'compose -p eigenrt-20260101000000 down -v' "$CALLS")" -eq 1 ]
     expect "live project untouched" has_not "$CALLS" 'compose -p eigenstack '
     expect "restored .env used" has "$CALLS" "compose --env-file $R/restore-test/run-[^/]+/snap$R/.env config"
+    expect "choice of services never from the live .env" has_not "$CALLS" '^docker compose config'
     expect "test config isolated" python3 -I - "$T/test-compose.json" <<'EOF'
 import json, sys
 c = json.load(open(sys.argv[1]))
@@ -485,6 +486,13 @@ case_recover_hostile() {
     expect "exit 0" [ "$rc" -eq 0 ]
     expect "COMPOSE_* in .env reported by name" has "$T/out" "WARN: the restored .env changes what Compose runs.*: COMPOSE_FILE $"
     expect "value not printed" has_not "$T/out" 'secret-value'
+    local line
+    for line in COMPOSE_FILE=compose.core.yml:../other/compose.n8n.yml COMPOSE_FILE=/srv/compose.core.yml COMPOSE_PROJECT_NAME=x; do
+        rm "$R/.env"; COMPOSE_LINE="$line" recover
+        expect "reported: $line" has "$T/out" 'WARN: the restored .env changes what Compose runs'
+    done
+    rm "$R/.env"; COMPOSE_LINE=COMPOSE_FILE=compose.core.yml:compose.vaultwarden.yml:docker-compose.override.yml recover
+    expect "a choice of services is no warning" has_not "$T/out" 'changes what Compose runs'
 }
 
 case_recover_fifo() {
