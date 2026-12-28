@@ -90,7 +90,7 @@ sudo systemctl restart fail2ban
 
 `jail.d/sshd.conf` switches Ubuntu's stock `[sshd]` jail from the nftables action (fails on some hosts,
 e.g. OpenVZ) to iptables on `INPUT`. Details, live test and test-ban: [fail2ban.md](fail2ban.md).
-Check: `sudo fail2ban-client status` → `sshd, traefik-n8n, traefik-vaultwarden`.
+Check: `sudo fail2ban-client status` → `sshd, traefik-n8n, traefik-vaultwarden`. A jail of a service you do not run does no harm.
 
 ## 6. Secrets outside the repo
 

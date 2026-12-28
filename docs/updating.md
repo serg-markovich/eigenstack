@@ -1,6 +1,6 @@
 # Updating the stack
 
-Images are pinned to exact versions in `docker-compose.yml`. Dependabot opens a PR for each newer version (monthly).
+Images are pinned to exact versions in `compose.*.yml`. Dependabot opens a PR for each newer version (monthly).
 **Merging a PR does not deploy anything.** A server only changes when you run `make update` on it.
 
 A server that follows the releases:
@@ -48,7 +48,7 @@ make smoke                    # exit 0 = all ✅ (details below)
 ```
 
 `make smoke` (`scripts/smoke.sh`, no sudo, read-only) checks:
-- every service runs the image tag from `docker-compose.yml`, is `healthy` (waits up to 120 s for first healthchecks), has 0 restarts;
+- every service runs the image tag from the compose files, is `healthy` (waits up to 120 s for first healthchecks), has 0 restarts;
 - no error/panic/fatal lines in the logs of the last `SINCE` (default `30m`, e.g. `make smoke SINCE=2h`);
 - every Traefik host: HTTPS answers (not 5xx/404), valid certificate ≥ 14 days, HTTP → HTTPS redirect;
 - Traefik access log: no 5xx since Traefik started, JSON key order still matches the fail2ban filters.
@@ -73,6 +73,8 @@ for s in vaultwarden n8n; do
 done
 make up && make smoke
 ```
+
+Name only the services you run in the `for` line. v2.0.0 and older have no `compose.*.yml`: delete `COMPOSE_FILE` from `.env` before `make up`; all services then run.
 
 `tests/stack.sh upgrade` goes this way back for real. Archives older than 7 days are only offsite: `sudo make restore` unpacks the newest snapshot.
 

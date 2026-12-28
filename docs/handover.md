@@ -35,7 +35,7 @@ Keep it with the owner, never in this public repo.
 ```text
 Date:                         Version (git describe):
 Services and addresses:
-Local changes (docker-compose.override.yml):
+Local changes (COMPOSE_FILE in .env, own compose files):
 Accounts and who has access:
 Data loss accepted (RPO):     Time to recover (RTO):
 Last restore test:            Last recovery drill:

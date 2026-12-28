@@ -33,6 +33,7 @@ In the VM, with Docker and the tools of [host-setup.md §1](host-setup.md#1-admi
 ```bash
 cd ~/eigenstack
 EIGEN_STACK_TEST=1 tests/stack.sh              # install, users, backup, restore test, loss of everything, recovery: about 3 minutes
+EIGEN_STACK_TEST=1 tests/stack.sh single       # Vaultwarden alone, then n8n added and removed
 EIGEN_STACK_TEST=1 tests/stack.sh upgrade      # newest tag with data → this tree; another version: upgrade <git-ref>
 ```
 

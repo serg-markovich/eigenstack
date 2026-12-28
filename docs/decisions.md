@@ -23,5 +23,8 @@ Decisions of this repo with their reasons. Do not reverse one without asking the
   not touch the storage key. Backups started by hand are therefore not in it.
 - 2026-12-28: n8n Code nodes run in an external runner; without a token n8n falls back to its internal mode. Instead of always external, where n8n
   does not start at all without the token (an old `.env`, a restore test with an old backup). The missing token shows up as an unhealthy runner.
+- 2026-12-28: One compose file per service, chosen with `COMPOSE_FILE`; `docker-compose.yml` includes them all as the default. Instead of Compose
+  profiles, where an existing server without a choice would start no services after `git pull`. The files are in the main folder and are called
+  `compose.<name>.yml`, instead of `services/<name>.yml`: Dependabot reads only files with "compose" in the name.
 - Script tests are plain bash with mocks on `PATH`, run only in an isolated throw-away container (`make test`),
   so a forgotten mock can never reach the live stack or host.
