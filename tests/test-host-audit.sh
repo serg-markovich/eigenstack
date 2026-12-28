@@ -19,7 +19,7 @@ setup() {
     rm -f /etc/logrotate.d/traefik-access /var/run/reboot-required
 
     mkdir -p "$SECRETS_DIR" && chmod 700 "$SECRETS_DIR"
-    printf '%s\n' "RESTIC_REPOSITORY=s3:x" "RESTIC_PASSWORD=$SECRET_VALUE" \
+    printf '%s\n' "RESTIC_REPOSITORY=s3:x" "RESTIC_PASSWORD=$SECRET_VALUE" RESTIC_APPEND_ONLY=1 \
         "HEALTHCHECKS_URL=https://hc.test/a" "export HEALTHCHECKS_RESTORE_URL=https://hc.test/b" >"$SECRETS_DIR/restic.env"
     printf '%s\n' "TG_BOT_TOKEN=$SECRET_VALUE" "TG_CHAT_ID=1" "HEALTHCHECKS_URL=https://hc.test/c" >"$SECRETS_DIR/alert.env"
     chmod 600 "$SECRETS_DIR"/*.env
@@ -45,7 +45,7 @@ setup() {
     mock ss 'cat "$T/ss"'
     mock dpkg 'printf "Package: unattended-upgrades\nStatus: install ok installed\n"; [ -f "$T/filler" ] && exec cat "$T/filler"; exit 0'
     mock apt-get 'cat "$T/apt" 2>/dev/null'
-    echo "sshd traefik-dashboard traefik-vaultwarden" >"$T/jails"
+    echo "sshd traefik-vaultwarden traefik-n8n" >"$T/jails"
     mock fail2ban-client '
 case "$1" in
   ping) echo pong ;;
@@ -53,6 +53,7 @@ case "$1" in
   get) cat "$T/action.$2" 2>/dev/null || echo "iptables-multiport" ;;
 esac'
     printf '%s\n' "0 3 * * * /bin/bash /srv/eigenstack/scripts/backup.sh" \
+        "30 * * * * /bin/bash /srv/eigenstack/scripts/backup.sh db" \
         "0 4 1 * * /bin/bash /srv/eigenstack/scripts/backup.sh test" \
         "*/10 * * * * /bin/bash /srv/eigenstack/scripts/health-alert.sh" >"$T/crontab.root"
     mock crontab 'if [ "$1" = -u ]; then cat "$T/crontab.$2" 2>/dev/null; [ -f "$T/filler" ] && exec cat "$T/filler"; exit 0; fi; cat "$T/crontab.root"'
@@ -109,25 +110,28 @@ case_exposed_ports() {
 
 case_fail2ban() {
     setup
-    echo "sshd traefik-dashboard" >"$T/jails"
+    echo "sshd traefik-n8n" >"$T/jails"
     echo "nftables-multiport" >"$T/action.sshd"
     audit
     expect "exit 1" [ "$rc" -eq 1 ]
     expect "nftables" fails 'jail sshd uses an nftables action'
     expect "missing jail" fails 'jail traefik-vaultwarden not loaded'
-    expect "prefix is not a match" has "$T/out" '✅ jail traefik-dashboard loaded'
+    expect "prefix is not a match" has "$T/out" '✅ jail traefik-n8n loaded'
 }
 
 case_secrets() {
     setup
     chmod 644 "$SECRETS_DIR/restic.env"
-    sed -i '/RESTIC_PASSWORD/d; /HEALTHCHECKS_URL/d' "$SECRETS_DIR/restic.env"
+    sed -i '/RESTIC_PASSWORD/d; /HEALTHCHECKS_URL/d; /APPEND_ONLY/d' "$SECRETS_DIR/restic.env"
+    echo "VAULTWARDEN_ADMIN_TOKEN='$SECRET_VALUE'" >>"$STACK_DIR/.env"
     sed -i '/TG_CHAT_ID/d' "$SECRETS_DIR/alert.env"
     echo "RESTIC_PASSWORD=$SECRET_VALUE" >"$STACK_DIR/restic.env"
     chmod 644 "$STACK_DIR/.env"
     audit
     expect "exit 1" [ "$rc" -eq 1 ]
     expect "file mode" fails "restic.env is '644 root'"
+    expect "backups can be deleted" has "$T/out" '⚠️  restic.env does not set RESTIC_APPEND_ONLY=1'
+    expect "admin page on" has "$T/out" '⚠️  Vaultwarden /admin is on'
     expect "core var missing" fails 'restic.env does not set RESTIC_PASSWORD'
     expect "ping URL missing → warning only" has "$T/out" '^⚠️  restic.env does not set HEALTHCHECKS_URL'
     expect "alert var missing → warning only" has "$T/out" '^⚠️  alert.env does not set TG_CHAT_ID'
@@ -143,7 +147,7 @@ case_cron_logrotate() {
     touch /etc/logrotate.d/traefik-access
     audit
     expect "exit 1" [ "$rc" -eq 1 ]
-    expect "job count" fails 'root cron has 2 eigenstack jobs'
+    expect "job count" fails 'root cron has 3 eigenstack jobs'
     expect "stale logrotate config" fails 'stale /etc/logrotate.d/traefik-access'
     rm -f /etc/logrotate.d/traefik-access
 }
