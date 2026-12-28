@@ -6,7 +6,9 @@ All notable changes to this project are documented in this file.
 The base is now installed, backed up, destroyed, recovered and upgraded with real containers in CI for every change to the stack. New for the
 owner of a server: a report in plain German. New for whoever operates it: one command each for install, checks and recovery.
 
-**Upgrading needs steps by hand on the server:** [docs/updating.md §5](docs/updating.md#5-from-v120), about 30 minutes. A new install follows the README.
+**Upgrading needs steps by hand on the server:** [docs/updating.md §5](docs/updating.md#5-from-v120), about 30 minutes, with a tested way back to v1.2.0.
+**If you use n8n workflows, start with step 0 there:** workflows with nodes that n8n 3 dropped (Cron, Function and others) stop without a message in
+the editor, and Python in Code nodes does not run. A new install follows the README.
 
 ### Changed
 - The Traefik dashboard is no longer public. It listens on `127.0.0.1:8081` and is reached through an SSH tunnel; `TRAEFIK_DASHBOARD_HOST` is gone.

@@ -26,7 +26,7 @@ Technically: one VPS with Docker Compose and Traefik v3. Every claim below was v
 | Alerting | Telegram on state change + healthchecks.io heartbeat (alerts when the host or cron is dead) | stopped n8n → alert → "resolved" |
 | Disk hygiene | Docker log rotation, logrotate for host logs, unused images pruned on update | `docker inspect`, `logrotate -d` |
 | Scripts | `init.sh`, `vault-admin.sh`, `backup.sh`, `host-audit.sh`, `smoke.sh`, `report.sh`, `health-alert.sh` tested with mocked `docker`/`restic`/`curl` in an isolated container; pinned shellcheck | CI on every PR: `make lint` + `make test` |
-| Whole stack | Install, users, backup, restore test, loss of everything, recovery, and the upgrade from the last release, with real containers | CI on every PR that touches the stack: [`tests/stack.sh`](tests/stack.sh) |
+| Whole stack | Install, users, backup, restore test, loss of everything, recovery, the upgrade from the last release and the way back, with real containers | CI on every PR that touches the stack: [`tests/stack.sh`](tests/stack.sh) |
 
 ```mermaid
 flowchart LR
