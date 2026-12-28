@@ -6,11 +6,14 @@ All `healthy`; `make smoke` and `restore-test` green. Host jobs: `docs/host-setu
 Host-specific details (provider, versions, resources) are kept outside the repo.
 
 ## Direction
-Open-source chassis (MIT) that a small business (1–20 people, EU/DSGVO) can run in production. The paid part is
-operating it (setup, updates, recovery, support under its own contract), not the code.
-- Public chassis + private per-client config (`.env`, `compose.override.yml`, client docs). No client data in this repo.
-- The owner's VPS is staging: updates are tested there, clients get a tagged release.
+Proof and tool of Eigenstack: a company of 1–20 people without its own admin (EU, GDPR) gets a small, tested base, can see that it works, and can
+change whoever operates it. Between two ways take the one that is simpler and more reliable for that company.
+- **Proof:** every claim is checked by a test that anyone can repeat (`make smoke`, `make restore-test`, CI), not only described.
+- **Tool:** public chassis (MIT) + private per-client config (`.env`, `compose.override.yml`, client docs). No client data in this repo.
+- The owner's VPS is staging: updates are tested there, others install a tagged release.
 - Every session must stay usable for a single self-hoster too.
+
+Order: real stack in CI → report → release → n8n → services as add-ons → first client.
 
 One numbered session = one conversation, in order unless the owner picks another. Procedure: the `/session` skill.
 
@@ -26,13 +29,25 @@ Done when: the job is green, and a wrong image tag and a removed network each tu
 Known traps: Pebble hands out 6-day certificates at random (`smoke` wants 14 days), so set one long profile; a new Pebble has a new CA, so delete `acme.json`;
 Vaultwarden wants the header `Bitwarden-Client-Version` and registers through `register/send-verification-email` + `register/finish`.
 
-## Session 2 — n8n ready for real use
+## Session 2 — report for the client
+`make report`: read-only, a short German text that a non-technical owner understands, along the six STABIL letters (Standort, Transparenz,
+Austauschbarkeit, Backup geprüft, Instandhaltungszeit, Laufender Betrieb ohne Sie).
+- Facts from the server: backup, last restore test, updates, admins of the server, certificates. What the script cannot know is „nicht geprüft",
+  never „OK".
+- No secrets and no IP addresses in the text; it sends nothing anywhere. Tests like the other scripts.
+Done when: the report on the VM is right for a healthy server and for one with an old backup and a failed restore test.
+
+## Session 3 — release
+After a week on the owner's VPS: `CHANGELOG.md` [Unreleased] → version, upgrade steps in `docs/updating.md` §5 tested, `git tag`, GitHub release.
+Self-hosters and clients then install tags, not `main`.
+
+## Session 4 — n8n ready for real use
 - Task runner as an external container (n8n: internal mode is deprecated), same version as n8n, in a network with n8n only, `*hardening`, no
   secrets except the runner token (`make init` creates it). Dependabot must bump both images together.
 - Delete old executions by default, 14 days, adjustable in `.env`; note it in `docs/compliance.md`.
 - Test in `tests/stack.sh`: a workflow with a Code node runs in the runner and cannot read the environment of n8n.
 
-## Session 3 — services as add-ons
+## Session 5 — services as add-ons
 One file per service (`services/vaultwarden.yml`, `services/n8n.yml`), chosen in `.env` through `COMPOSE_FILE`; `docker-compose.yml` keeps Traefik and
 socket-proxy. Reason: someone who wants only a password manager should not run n8n. A service file brings its network and adds it to Traefik itself.
 - Without a choice in `.env` everything runs as today: an existing server changes nothing at `git pull`.
@@ -40,11 +55,7 @@ socket-proxy. Reason: someone who wants only a password manager should not run n
 - README template and `.claude/rules/services.md` become a template file. No new service in this session (see "Not now").
 Done when: `tests/stack.sh` passes with both services and with Vaultwarden alone.
 
-## Session 4 — release
-After a week on the owner's VPS: `CHANGELOG.md` [Unreleased] → version, upgrade steps in `docs/updating.md` §5 tested, `git tag`, GitHub release.
-Self-hosters and clients then install tags, not `main`.
-
-## Session 5 — first client setup
+## Session 6 — first client setup
 - Layout: chassis as a checkout of a tag, everything of the client in `.env` and `docker-compose.override.yml`; the chassis is never forked.
 - External uptime check per client; alerts go to operator and client.
 - Fill in `docs/handover.md` and `docs/compliance.md` for a real case; have a lawyer check the GDPR part once.

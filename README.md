@@ -1,8 +1,14 @@
 # eigenstack
 
-A small, hardened chassis for self-hosted services on one VPS: Docker Compose + Traefik v3, with brute-force
-protection, encrypted offsite backups and alerting that also fires when the whole host is down.
-Every claim below was verified on the live server, not just configured.
+**For whom:** a company of 1–20 people without its own admin, or a single self-hoster, who wants a few services such as a password manager
+and automations on one server of their own.
+
+**What it gives you:**
+- A small base with safe defaults: HTTPS, closed sign-ups, brute-force protection, encrypted backups, alerts that also fire when the whole server is down.
+- Proof that it works: one command checks the running stack, another one restores the last backup into a separate copy and tests it.
+- Freedom to change whoever operates it: plain Docker Compose and shell scripts, no private tooling, and a [handover guide](docs/handover.md).
+
+Technically: one VPS with Docker Compose and Traefik v3. Every claim below was verified on the live server, not just configured.
 
 **Status:** MAINTENANCE — deployed, `v1.2.0`. Services today: Vaultwarden, n8n.
 
