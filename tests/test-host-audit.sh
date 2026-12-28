@@ -45,6 +45,7 @@ setup() {
     mock ss 'cat "$T/ss"'
     mock dpkg 'printf "Package: unattended-upgrades\nStatus: install ok installed\n"; [ -f "$T/filler" ] && exec cat "$T/filler"; exit 0'
     mock apt-get 'cat "$T/apt" 2>/dev/null'
+    mock systemctl '[ ! -f "$T/no-timer" ]'
     echo "sshd traefik-vaultwarden traefik-n8n" >"$T/jails"
     mock fail2ban-client '
 case "$1" in
@@ -152,6 +153,12 @@ case_cron_logrotate() {
     rm -f /etc/logrotate.d/traefik-access
 }
 
+case_no_package_lists() {
+    setup; touch "$T/no-timer"; audit
+    expect "exit 1" [ "$rc" -eq 1 ]
+    expect "timer off" fails 'apt-daily.timer is off'
+}
+
 case_warnings_only() {
     setup
     echo "deploy:x:1001:1001::$T/home/deploy:/bin/bash" >>"$T/passwd"
@@ -174,5 +181,6 @@ run_case "published port / public listener → ❌" case_exposed_ports
 run_case "fail2ban jail missing / nftables → ❌" case_fail2ban
 run_case "secret file modes, vars, stray env → ❌/⚠️" case_secrets
 run_case "cron jobs / stale logrotate → ❌" case_cron_logrotate
+run_case "package lists are not fetched → ❌" case_no_package_lists
 run_case "warnings never fail the run" case_warnings_only
 summary

@@ -103,6 +103,9 @@ if grep -q '^Status: install ok installed' <<<"$(dpkg -s unattended-upgrades 2>/
     else
         bad "$auto missing or values not \"1\" (dpkg-reconfigure -plow unattended-upgrades)"
     fi
+    # Some provider images switch this timer off: then the lists never change and "no pending updates" below is worthless
+    if systemctl is-active --quiet apt-daily.timer; then ok "apt-daily.timer fetches the package lists"
+    else bad "apt-daily.timer is off, no new updates are found (sudo systemctl enable --now apt-daily.timer)"; fi
 else
     bad "unattended-upgrades not installed"
 fi

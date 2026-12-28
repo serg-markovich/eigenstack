@@ -142,6 +142,27 @@ repo() { sudo env RESTIC_REPOSITORY="$WORK/repo" RESTIC_PASSWORD=stack-test rest
 snapshots() { repo snapshots --json | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))'; }
 as_root() { sudo env RESTIC_ENV="$WORK/restic.env" "$@"; }
 
+# shellcheck disable=SC2024  # both files belong to the user who runs the test
+log_like_cron() { sudo tee -a backups/backup.log <"$WORK/out" >/dev/null; }
+
+# the report reads what the cron jobs write into backups/backup.log
+report() {
+    step "report for the client"
+    # shellcheck disable=SC2024
+    sudo env SSL_CERT_FILE="$WORK/ca.pem" make -s report >"$WORK/report"
+    local want secret
+    for want in 'Wiederherstellungstest: zuletzt' 'Tägliche Sicherung: zuletzt' 'Stündliche Kopie der Datenbanken: zuletzt' \
+        'Alle [0-9]+ Dienste laufen' "Zertifikat für vault.$DOMAIN gültig" "Zertifikat für n8n.$DOMAIN gültig"; do
+        grep -qE "in Ordnung: $want" "$WORK/report" || { cat "$WORK/report"; die "report: '$want' is missing"; }
+    done
+    for secret in N8N_ENCRYPTION_KEY TRAEFIK_DASHBOARD_AUTH; do
+        secret="$(sed -n "s/^$secret=//p" .env)"
+        ! grep -qF -- "$secret" "$WORK/report" || die "the report contains a secret"
+    done
+    ! grep -E '([0-9]{1,3}\.){3}[0-9]{1,3}' "$WORK/report" || die "the report contains an IP address"
+    ok "report matches the server"
+}
+
 cmd_full() {
     step "new install"
     use_this_tree; test_ca; point_to_test_ca
@@ -165,10 +186,10 @@ cmd_full() {
     printf '%s\n' "RESTIC_REPOSITORY=$WORK/repo" RESTIC_PASSWORD=stack-test RESTIC_APPEND_ONLY=1 >"$WORK/restic.env"
     repo init -q
     python3 "$CLIENT" add 1
-    quiet as_root make backup
+    quiet as_root make backup; log_like_cron
     sudo find "$WORK/repo" -type f ! -path '*/locks/*' | sort >"$WORK/before"
     python3 "$CLIENT" add 2            # only in the hourly database copy
-    quiet as_root make db-backup
+    quiet as_root make db-backup; log_like_cron
     quiet as_root make offsite
     before="$(sudo find "$WORK/repo" -type f ! -path '*/locks/*' | sort | comm -13 - "$WORK/before")"
     [ -z "$before" ] || die "append-only, but deleted: $before"
@@ -176,9 +197,10 @@ cmd_full() {
     ok "3 snapshots, all files still there"
 
     step "restore test"
-    quiet as_root make restore-test
+    quiet as_root make restore-test; log_like_cron
     grep -E 'sqlite .*: ok|restore test OK' "$WORK/out"
     [ -z "$(docker ps -aq --filter name=eigenrt-)" ] || die "restore test left containers"
+    report
 
     step "loss of volumes, .env and local backups, then recovery"
     python3 "$CLIENT" check 2

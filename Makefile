@@ -1,7 +1,7 @@
 # eigenstack Makefile
 # Usage: make <target>
 
-.PHONY: init vault-admin-on vault-admin-off db-backup verify lint test up down restart logs status smoke backup offsite restore restore-test recover host-audit update
+.PHONY: init vault-admin-on vault-admin-off db-backup verify lint test up down restart logs status smoke backup offsite restore restore-test recover host-audit report update
 
 ## New install: write .env from .env.example with random secrets. Refuses if .env exists
 init:
@@ -93,6 +93,11 @@ restore-test:
 ## Run with sudo. SNAPSHOT=<id> picks a snapshot (default: latest)
 recover:
 	bash scripts/backup.sh recover $(SNAPSHOT)
+
+## Report for the owner of the server: short German text along the STABIL letters (read-only, sends nothing; run with sudo)
+## To a file: sudo make -s report > bericht.txt
+report:
+	@bash scripts/report.sh
 
 ## Audit the host against docs/host-setup.md (read-only; run with sudo)
 host-audit:

@@ -10,10 +10,14 @@ if [ "${EIGEN_TEST_SANDBOX:-}" != 1 ] || [ ! -f /.dockerenv ]; then
 fi
 
 cd "$(dirname "$0")" || exit 1
+# all files at the same time: no two of them write to the same path outside their own folder
 rc=0
+logs="$(mktemp -d)"
+declare -A pids
+for t in test-*.sh; do bash "$t" >"$logs/$t" 2>&1 & pids[$t]=$!; done
 for t in test-*.sh; do
-    echo "== $t"
-    bash "$t" || rc=1
+    wait "${pids[$t]}" || rc=1
+    echo "== $t"; cat "$logs/$t"
 done
 [ "$rc" -eq 0 ] && echo "✅ all tests passed" || echo "❌ tests failed"
 exit "$rc"
