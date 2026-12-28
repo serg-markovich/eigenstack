@@ -37,7 +37,6 @@ jobs:
           fetch-depth: 0   # upgrade starts the newest tag
 
       - name: Install restic and htpasswd
-        if: matrix.mode == 'full'
         run: sudo apt-get update -q && sudo apt-get install -y -q restic apache2-utils
 
       - name: Run the real stack (${{ matrix.mode }})

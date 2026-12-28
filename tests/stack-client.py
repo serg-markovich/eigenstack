@@ -3,6 +3,8 @@
 users <admin password>  invite and register the Vaultwarden user, create the n8n owner
 add <n>                 folder n in the vault, credential n in n8n
 check <n>               log in to both and count: exactly n folders and n credentials
+workflow                create and publish a workflow: webhook -> Code node -> answer
+run                     call that webhook from outside and check what the Code node made of it
 admin-off               Vaultwarden /admin is switched off
 """
 import base64
@@ -28,7 +30,7 @@ PASSWORD_HASH = b64(32)                                      # clients send only
 CIPHER = "2.%s|%s|%s" % (b64(16), b64(64), b64(32))          # looks like a string encrypted by the client
 
 
-def send(url, data, form, headers):
+def send(url, data, form, headers, method):
     body = None
     # Vaultwarden refuses logins without a client version
     head = {"Bitwarden-Client-Version": "2026.12.0", "Bitwarden-Client-Name": "web", "browser-id": "stack-test", **(headers or {})}
@@ -36,7 +38,7 @@ def send(url, data, form, headers):
         body = (urllib.parse.urlencode(data) if form else json.dumps(data)).encode()
         head["Content-Type"] = "application/x-www-form-urlencoded" if form else "application/json"
     try:
-        with opener.open(urllib.request.Request(url, body, head), timeout=30) as r:
+        with opener.open(urllib.request.Request(url, body, head, method=method), timeout=30) as r:
             return r.status, r.read().decode()
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode()
@@ -44,10 +46,10 @@ def send(url, data, form, headers):
         return 0, str(e.reason)
 
 
-def request(url, data=None, form=False, headers=None):
+def request(url, data=None, form=False, headers=None, method=None):
     """Waits for the certificate and the route: Traefik needs a moment to see that a restarted container is healthy."""
     for _ in range(30):
-        status, text = send(url, data, form, headers)
+        status, text = send(url, data, form, headers, method)
         if status not in (0, 502, 503) and text.strip() != "404 page not found":
             break
         time.sleep(1)
@@ -123,6 +125,32 @@ def check(number):
     print("✅ all data there: %s vault folder(s), %s n8n credential(s)" % (number, number))
 
 
+def workflow():
+    n8n_login()
+    flow = json.loads(n8n("n8n workflow", "/rest/workflows", {
+        "name": "stack", "active": False, "settings": {"executionOrder": "v1"},
+        "nodes": [
+            {"id": "a", "name": "Webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [0, 0], "webhookId": "stack",
+             "parameters": {"httpMethod": "POST", "path": "stack", "responseMode": "lastNode"}},
+            {"id": "b", "name": "Code", "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [200, 0],
+             "parameters": {"jsCode": "return [{json: {answer: $json.body.number * 2}}]"}}],
+        "connections": {"Webhook": {"main": [[{"node": "Code", "type": "main", "index": 0}]]}}}))["data"]
+    path = "/rest/workflows/" + flow["id"]
+    answer = request(N8N + path + "/activate", {"versionId": flow["versionId"]})
+    if answer[0] == 404:        # n8n 1.x
+        answer = request(N8N + path, {"active": True, "versionId": flow["versionId"]}, method="PATCH")
+    if not json.loads(need("workflow published", answer))["data"]["active"]:
+        sys.exit("❌ the workflow is not active")
+
+
+def run():
+    # as an outside service calls it: without a login
+    answer = json.loads(n8n("webhook", "/webhook/stack", {"number": 21}))
+    if answer != {"answer": 42}:
+        sys.exit("❌ the Code node answers %s" % answer)
+    print("✅ the workflow runs: webhook and Code node")
+
+
 def admin_off():
     status, _ = request(VAULT + "/admin")
     if status != 404:       # switched on it answers with a login form
@@ -130,4 +158,4 @@ def admin_off():
     print("✅ /admin is off (HTTP %s)" % status)
 
 
-{"users": users, "add": add, "check": check, "admin-off": admin_off}[sys.argv[1]](*sys.argv[2:])
+{"users": users, "add": add, "check": check, "workflow": workflow, "run": run, "admin-off": admin_off}[sys.argv[1]](*sys.argv[2:])

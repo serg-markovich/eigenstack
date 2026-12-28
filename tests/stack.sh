@@ -4,9 +4,10 @@
 # machine (test VM: docs/test-vm.md, or a CI runner). It refuses without EIGEN_STACK_TEST=1 or where a stack is installed.
 # Usage: EIGEN_STACK_TEST=1 tests/stack.sh [full | upgrade [git-ref]]
 #   full     new install, users, backup, restore test, loss of everything, recovery (default)
-#   upgrade  start an older version (default: the newest tag) with data, switch to this tree, check the data
+#   upgrade  start an older version (default: the newest tag) with data and a workflow, back it up, switch to this tree,
+#            check both, then go back to the old version with that backup (docs/updating.md §3 and §5)
 # KEEP=1 leaves the stack and its folder for a look afterwards.
-# Needs: docker, python3, openssl, curl, sudo; restic and htpasswd for `full`; git with tags for `upgrade`.
+# Needs: docker, python3, openssl, curl, sudo, restic; htpasswd for `full`; git with tags for `upgrade`.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
@@ -61,6 +62,7 @@ finish() {
 
 # The stack runs from a copy, so nothing is written into the repo. Uncommitted changes of tracked files are included.
 use_this_tree() { (cd "$SRC" && git ls-files -z | tar -c --null -T -) | tar -x -C "$WORK/stack"; }
+remove_tree()   { git -C "$SRC" ls-tree -r -z --name-only "$1" | xargs -0 rm -f; }   # not .env, backups, logs
 use_old_tree()  { git -C "$SRC" archive "$1" | tar -x -C "$WORK/stack"; }
 
 # Pebble validates for real: it opens http://<host>/.well-known/... through Traefik. One profile, because with several
@@ -107,10 +109,12 @@ point_to_test_ca() {
     grep -q 'pebble:14000' "$WORK/pebble/traefik.yml" || die "caServer not found in traefik/traefik.yml"
 }
 
-# Every new Pebble container is a new authority. Only this test trusts it: curl, openssl and python read SSL_CERT_FILE.
+# Every new Pebble container is a new authority. Only this test trusts them: curl, openssl and python read SSL_CERT_FILE.
+# The earlier ones stay trusted, because Traefik keeps their certificates in acme.json.
 trust_test_ca() {
-    curl -sk --retry 20 --retry-delay 1 --retry-connrefused -m 10 https://127.0.0.1:15000/roots/0 >"$WORK/ca.pem"
-    openssl x509 -in "$WORK/ca.pem" -noout || die "no root certificate from Pebble"
+    curl -sk --retry 20 --retry-delay 1 --retry-connrefused -m 10 https://127.0.0.1:15000/roots/0 >"$WORK/root.pem"
+    openssl x509 -in "$WORK/root.pem" -noout || die "no root certificate from Pebble"
+    cat "$WORK/root.pem" >>"$WORK/ca.pem"
     export SSL_CERT_FILE="$WORK/ca.pem"
 }
 
@@ -145,6 +149,10 @@ admin_page_off() {
 
 # restic commands of this test itself, with the credentials backup.sh uses
 repo() { sudo env RESTIC_REPOSITORY="$WORK/repo" RESTIC_PASSWORD=stack-test restic "$@"; }
+new_repo() { # [more lines for restic.env]
+    printf '%s\n' "RESTIC_REPOSITORY=$WORK/repo" RESTIC_PASSWORD=stack-test "$@" >"$WORK/restic.env"
+    repo init -q
+}
 snapshots() { repo snapshots --json | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))'; }
 as_root() { sudo env RESTIC_ENV="$WORK/restic.env" "$@"; }
 
@@ -189,8 +197,7 @@ cmd_full() {
     admin_page_off
 
     step "backup, append-only: nothing in the repository may disappear"
-    printf '%s\n' "RESTIC_REPOSITORY=$WORK/repo" RESTIC_PASSWORD=stack-test RESTIC_APPEND_ONLY=1 >"$WORK/restic.env"
-    repo init -q
+    new_repo RESTIC_APPEND_ONLY=1
     python3 "$CLIENT" add 1
     quiet as_root make backup; log_like_cron
     sudo find "$WORK/repo" -type f ! -path '*/locks/*' | sort >"$WORK/before"
@@ -258,9 +265,16 @@ ENV
     trust_test_ca
     python3 "$CLIENT" users stack-test-admin
     python3 "$CLIENT" add 1
+    python3 "$CLIENT" workflow
+    python3 "$CLIENT" run
+
+    step "backup with the old version"
+    new_repo
+    quiet as_root make backup
+    cp -p .env .env.old
 
     step "upgrade to this tree"
-    git -C "$SRC" ls-tree -r -z --name-only "$old" | xargs -0 rm -f
+    remove_tree "$old"
     use_this_tree; point_to_test_ca
     quiet make update
     quiet make vault-admin-off
@@ -270,7 +284,29 @@ ENV
     python3 "$CLIENT" check 1
     n8n_secret_readable stack-secret-1
     ok "n8n decrypts the credential"
+    python3 "$CLIENT" run
     admin_page_off
+
+    step "back to $old with the backup"
+    python3 "$CLIENT" add 2            # newer than the backup, so it must be gone afterwards
+    quiet docker compose down
+    git -C "$SRC" ls-files -z | xargs -0 rm -f
+    use_old_tree "$old"; point_to_test_ca
+    cp -p .env.old .env
+    local service archive
+    for service in vaultwarden n8n; do
+        archive="$(find backups -name "$service-*.tar" -printf '%f\n' | sort | tail -1)"
+        [ -n "$archive" ] || die "no archive of $service"
+        quiet docker volume rm "eigenstack_$service-data"
+        quiet docker compose create "$service"      # makes the empty volume
+        quiet docker run --rm -v "eigenstack_$service-data:/data" -v "$PWD/backups:/in:ro" alpine:3 tar xf "/in/$archive" -C /data
+    done
+    quiet docker compose up -d --wait --wait-timeout 180
+    trust_test_ca
+    python3 "$CLIENT" check 1
+    n8n_secret_readable stack-secret-1
+    python3 "$CLIENT" run
+    ok "$old runs again with the data of the backup"
 }
 
 main() {
