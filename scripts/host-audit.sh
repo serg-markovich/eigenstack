@@ -120,7 +120,13 @@ section "5. fail2ban"
 if have fail2ban-client && fail2ban-client ping >/dev/null 2>&1; then
     ok "fail2ban running"
     status=$(fail2ban-client status 2>/dev/null)
-    for jail in sshd traefik-vaultwarden traefik-n8n; do
+    # a jail is needed for every chosen service with a login filter (fail2ban/filter.d); all of them if the choice is unreadable
+    services=$(cd "$STACK_DIR" && docker compose config --services 2>/dev/null)
+    jails=(sshd)
+    for jail in vaultwarden n8n; do
+        if [ -z "$services" ] || grep -qx "$jail" <<<"$services"; then jails+=("traefik-$jail"); fi
+    done
+    for jail in "${jails[@]}"; do
         if grep -qE "Jail list:.*(^|[[:space:],])$jail([[:space:],]|$)" <<<"$status"; then
             ok "jail $jail loaded"
             actions=$(fail2ban-client get "$jail" actions 2>/dev/null)

@@ -2,12 +2,13 @@
 # The real stack, started for real, with a local certificate authority (Pebble) instead of Let's Encrypt.
 # It takes ports 80/443, writes to /etc/hosts and DELETES the containers and volumes of the stack: only for a throw-away
 # machine (test VM: docs/test-vm.md, or a CI runner). It refuses without EIGEN_STACK_TEST=1 or where a stack is installed.
-# Usage: EIGEN_STACK_TEST=1 tests/stack.sh [full | upgrade [git-ref]]
+# Usage: EIGEN_STACK_TEST=1 tests/stack.sh [full | single | upgrade [git-ref]]
 #   full     new install, users, backup, restore test, loss of everything, recovery (default)
+#   single   the same with Vaultwarden alone (COMPOSE_FILE in .env), then n8n is added and removed again
 #   upgrade  start an older version (default: the newest tag) with data and a workflow, back it up, switch to this tree,
 #            check both, then go back to the old version with that backup (docs/updating.md §3)
 # KEEP=1 leaves the stack and its folder for a look afterwards.
-# Needs: docker, python3, openssl, curl, sudo, restic; htpasswd for `full`; git with tags for `upgrade`.
+# Needs: docker, python3, openssl, curl, sudo, restic; htpasswd for `full` and `single`; git with tags for `upgrade`.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
@@ -47,12 +48,12 @@ finish() {
         echo; echo "=== state at the failure"
         echo "ports 80/443:"; ports_in_use -a
         docker compose ps -a
-        docker compose logs --tail 15 traefik vaultwarden n8n 2>&1 | cut -c1-250
+        docker compose logs --tail 15 2>&1 | cut -c1-250
     fi
     if [ "${KEEP:-}" = 1 ]; then
         echo "kept: $WORK/stack (SSL_CERT_FILE=$WORK/ca.pem)"
     else
-        [ ! -f "$WORK/stack/docker-compose.yml" ] || docker compose down -v --remove-orphans >/dev/null 2>&1
+        [ ! -f "$WORK/stack/docker-compose.yml" ] || COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml docker compose down -v --remove-orphans >/dev/null 2>&1
         sudo sed -i '/# eigenstack-test$/d' /etc/hosts 2>/dev/null || true   # not possible where /etc/hosts is a mount
         sudo rm -rf "$WORK"
     fi
@@ -160,13 +161,15 @@ as_root() { sudo env RESTIC_ENV="$WORK/restic.env" "$@"; }
 log_like_cron() { sudo tee -a backups/backup.log <"$WORK/out" >/dev/null; }
 
 # the report reads what the cron jobs write into backups/backup.log
-report() {
+report() { # <host...>
+    local host certificates=()
+    for host in "$@"; do certificates+=("Zertifikat für $host.$DOMAIN gültig"); done
     step "report for the client"
     # shellcheck disable=SC2024
     sudo env SSL_CERT_FILE="$WORK/ca.pem" make -s report >"$WORK/report"
     local want secret
     for want in 'Wiederherstellungstest: zuletzt' 'Tägliche Sicherung: zuletzt' 'Stündliche Kopie der Datenbanken: zuletzt' \
-        'Alle [0-9]+ Dienste laufen' "Zertifikat für vault.$DOMAIN gültig" "Zertifikat für n8n.$DOMAIN gültig"; do
+        'Alle [0-9]+ Dienste laufen' "${certificates[@]}"; do
         grep -qE "in Ordnung: $want" "$WORK/report" || { cat "$WORK/report"; die "report: '$want' is missing"; }
     done
     for secret in N8N_ENCRYPTION_KEY TRAEFIK_DASHBOARD_AUTH; do
@@ -177,17 +180,8 @@ report() {
     ok "report matches the server"
 }
 
-cmd_full() {
-    step "new install"
-    use_this_tree; test_ca; point_to_test_ca
-    make init "DOMAIN=$DOMAIN" >"$WORK/init.out"
-    local dashboard_password admin_password before
-    dashboard_password="$(sed -n 's/.*user admin, password \([^ ]*\).*/\1/p' "$WORK/init.out")"
-    quiet make up
-    trust_test_ca; smoke
-
-    isolation "$dashboard_password"
-
+first_users() {
+    local admin_password
     step "first users"
     admin_page_off
     make vault-admin-on >"$WORK/admin.out" 2>&1 || { cat "$WORK/admin.out"; die "vault-admin-on"; }
@@ -195,6 +189,39 @@ cmd_full() {
     python3 "$CLIENT" users "$admin_password"
     quiet make vault-admin-off
     admin_page_off
+}
+
+lose_and_recover() { # needs two entries of the client
+    step "loss of volumes, .env and local backups, then recovery"
+    python3 "$CLIENT" check 2
+    quiet as_root make db-backup       # newer than the last daily snapshot
+    mv .env "$WORK/env.lost"
+    docker compose --env-file "$WORK/env.lost" down -v >/dev/null 2>&1
+    sudo rm -rf backups traefik/certs
+    local start=$SECONDS
+    quiet as_root make recover
+    cp "$WORK/out" "$WORK/recover.out"
+    grep -E 'recover OK|on top|WARN' "$WORK/out"
+    sudo cmp .env "$WORK/env.lost" || die ".env differs after the recovery"
+    [ "$(stat -c '%a %U' .env)" = "600 $(id -un)" ] || die ".env has the wrong mode or owner"
+    quiet make up
+    trust_test_ca; smoke
+    ok "back after $((SECONDS - start))s"
+    python3 "$CLIENT" check 2
+}
+
+cmd_full() {
+    step "new install"
+    use_this_tree; test_ca; point_to_test_ca
+    make init "DOMAIN=$DOMAIN" >"$WORK/init.out"
+    local dashboard_password before
+    dashboard_password="$(sed -n 's/.*user admin, password \([^ ]*\).*/\1/p' "$WORK/init.out")"
+    quiet make up
+    trust_test_ca; smoke
+
+    isolation "$dashboard_password"
+
+    first_users
 
     step "n8n runner"
     before="$(docker compose config --format json | python3 -c 'import json, sys
@@ -226,23 +253,9 @@ print(*{s["image"].split(":")[1].split("-")[0] for s in json.load(sys.stdin)["se
     quiet as_root make restore-test; log_like_cron
     grep -E 'sqlite .*: ok|restore test OK' "$WORK/out"
     [ -z "$(docker ps -aq --filter name=eigenrt-)" ] || die "restore test left containers"
-    report
+    report vault n8n
 
-    step "loss of volumes, .env and local backups, then recovery"
-    python3 "$CLIENT" check 2
-    quiet as_root make db-backup       # newer than the last daily snapshot
-    mv .env "$WORK/env.lost"
-    docker compose --env-file "$WORK/env.lost" down -v >/dev/null 2>&1
-    sudo rm -rf backups traefik/certs
-    local start=$SECONDS
-    quiet as_root make recover
-    grep -E 'recover OK|on top|WARN' "$WORK/out"
-    sudo cmp .env "$WORK/env.lost" || die ".env differs after the recovery"
-    [ "$(stat -c '%a %U' .env)" = "600 $(id -un)" ] || die ".env has the wrong mode or owner"
-    quiet make up
-    trust_test_ca; smoke
-    ok "back after $((SECONDS - start))s"
-    python3 "$CLIENT" check 2
+    lose_and_recover
     n8n_secret_readable stack-secret-1; n8n_secret_readable stack-secret-2
     ok "n8n decrypts both credentials"
     python3 "$CLIENT" run
@@ -255,6 +268,69 @@ print(*{s["image"].split(":")[1].split("-")[0] for s in json.load(sys.stdin)["se
     # one was added: without a deletion there would be one more than before
     [ "$(snapshots)" -le "$before" ] || die "retention deleted nothing: the append-only check above proves nothing"
     ok "retention deletes old snapshots"
+}
+
+choose() { # <compose files, separated by colons>: the choice of services in .env
+    sed -i /^COMPOSE_FILE=/d .env
+    echo "COMPOSE_FILE=$1:docker-compose.override.yml" >>.env
+}
+
+running() { # <service...>: exactly these containers of the stack run, next to the base and the test CA
+    local want got
+    want="$(printf '%s\n' pebble socket-proxy traefik "$@" | sort | xargs)"
+    got="$(docker ps --filter label=com.docker.compose.project=eigenstack --format '{{.Label "com.docker.compose.service"}}' | sort | xargs)"
+    [ "$got" = "$want" ] || die "want these containers: $want; got: $got"
+    ok "running: $got"
+}
+
+# only services and certificates: disk and memory of the test machine do not matter
+alert_quiet() {
+    as_root ALERT_ENV=/nonexistent STATE_FILE="$WORK/health.state" bash scripts/health-alert.sh >"$WORK/out" 2>&1 || true
+    ! grep -E 'Service|TLS|Docker|Cannot' "$WORK/out" || die "health-alert.sh reports a problem"
+    grep -qE 'all checks OK|usage' "$WORK/out" || { cat "$WORK/out"; die "health-alert.sh did not run"; }
+    ok "health alert: nothing about services or certificates"
+}
+
+cmd_single() {
+    export N8N=0   # for the client
+    local base=compose.core.yml:compose.vaultwarden.yml
+    step "new install, Vaultwarden alone"
+    use_this_tree; test_ca; point_to_test_ca
+    quiet make init "DOMAIN=$DOMAIN"
+    choose "$base"
+    quiet make up
+    trust_test_ca; smoke
+    running vaultwarden
+    alert_quiet
+    first_users
+
+    step "backup and restore test"
+    new_repo
+    python3 "$CLIENT" add 1
+    quiet as_root make backup; log_like_cron
+    python3 "$CLIENT" add 2
+    quiet as_root make db-backup; log_like_cron
+    quiet as_root make restore-test; log_like_cron
+    grep -E 'sqlite .*: ok|restore test OK' "$WORK/out"
+    report vault
+    lose_and_recover
+    ! grep -q 'changes what Compose runs' "$WORK/recover.out" || die "recover warns about a normal choice of services"
+    running vaultwarden
+
+    step "n8n added"
+    choose "$base:compose.n8n.yml"
+    quiet make up; smoke
+    running vaultwarden n8n n8n-runner
+    quiet as_root make restore-test     # the newest backup is from before n8n: its own choice counts
+    python3 "$CLIENT" check 2
+
+    step "n8n removed"
+    choose "$base"
+    quiet make up; smoke
+    running vaultwarden
+    docker volume inspect eigenstack_n8n-data >/dev/null || die "the data of n8n is gone"
+    alert_quiet
+    python3 "$CLIENT" check 2
 }
 
 cmd_upgrade() {
@@ -328,7 +404,7 @@ ENV
 main() {
     guard
     local mode="${1:-full}"
-    case "$mode" in full|upgrade) ;; *) sed -n '5,8s/^# //p' "$0" >&2; exit 2 ;; esac
+    case "$mode" in full|single|upgrade) ;; *) sed -n '5,9s/^# //p' "$0" >&2; exit 2 ;; esac
     WORK="$(mktemp -d)"; chmod 755 "$WORK"; mkdir "$WORK/stack"; cd "$WORK/stack"
     trap finish EXIT
     echo "$HOSTS_LINE" | sudo tee -a /etc/hosts >/dev/null

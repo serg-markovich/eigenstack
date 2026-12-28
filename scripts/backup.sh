@@ -109,7 +109,7 @@ cmd_run() {
             [[ " ${SERVICES[*]:-} " == *" $s "* ]] || SERVICES+=("$s")
         done
     done < <(docker compose config --format json | discover)
-    [ "${#keys[@]}" -gt 0 ] || die "no named volumes found in docker-compose.yml"
+    [ "${#keys[@]}" -gt 0 ] || die "no named volumes found in the compose files"
     log "volumes: ${keys[*]}; services stopped meanwhile: ${SERVICES[*]:-none}"
 
     # Always bring services back; report failure to healthchecks.
@@ -355,6 +355,7 @@ cmd_test() {
     [ -d "$snap_backups" ] || die "snapshot has no $BACKUP_DIR"
     [ -r "$snap_env" ] || die "snapshot has no .env (needed for N8N_ENCRYPTION_KEY etc.)"
 
+    # restored .env = the secrets and the choice of services (COMPOSE_FILE) as they were at backup time
     local -a keys=() owners=()
     local key vol own s
     while read -r key vol own; do
@@ -363,14 +364,13 @@ cmd_test() {
         for s in ${own//,/ }; do
             [[ " ${owners[*]:-} " == *" $s "* ]] || owners+=("$s")
         done
-    done < <(docker compose config --format json | discover)
-    [ "${#keys[@]}" -gt 0 ] || die "no named volumes found in docker-compose.yml"
+    done < <(docker compose --env-file "$snap_env" config --format json | discover)
+    [ "${#keys[@]}" -gt 0 ] || die "no named volumes found in the compose files"
     [ "${#owners[@]}" -gt 0 ] || die "no services use the backed-up volumes"
 
     local keys_csv owners_csv
     keys_csv=$(IFS=,; echo "${keys[*]}")
     owners_csv=$(IFS=,; echo "${owners[*]}")
-    # restored .env = the secrets as they were at backup time
     docker compose --env-file "$snap_env" config --format json \
         | build_test_config "$TEST_PROJECT" "$owners_csv" "$keys_csv" >"$TEST_FILE"
 
@@ -453,7 +453,7 @@ recover_check() {
     while read -r key vol _; do
         RECOVER_KEYS+=("$key"); RECOVER_VOLS+=("$vol")
     done < <(docker compose --env-file "$1" config --format json | discover)
-    [ "${#RECOVER_KEYS[@]}" -gt 0 ] || die "no named volumes found in docker-compose.yml"
+    [ "${#RECOVER_KEYS[@]}" -gt 0 ] || die "no named volumes found in the compose files"
 
     for vol in "${RECOVER_VOLS[@]}"; do recover_check_volume "$vol"; done
 }
@@ -533,9 +533,11 @@ cmd_recover() {
     # the path comes from the snapshot: `..` or a symlink in it must not lead to files of this host
     [ "$(realpath "$snap_backups")" = "$(realpath "$RECOVER_WORK")/snap${snap[2]}/backups" ] \
         || die "unsafe path in the snapshot: ${snap[2]}"
-    # COMPOSE_FILE can point to any stack, even a remote one
-    local compose_vars
-    compose_vars=$(grep -aoE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_[A-Z_]+' "$snap_env" | tr -s '[:space:]' ' ' || true)
+    # COMPOSE_FILE can point to any stack, even a remote one. A choice among the compose files of this folder is normal.
+    local compose_vars own_file='(compose\.[a-z0-9-]+|docker-compose(\.override)?)\.yml'
+    compose_vars=$(grep -aE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_[A-Z_]+' "$snap_env" \
+        | grep -avE "^COMPOSE_FILE=$own_file(:$own_file)*[[:space:]]*\$" \
+        | grep -aoE '^[[:space:]]*(export[[:space:]]+)?COMPOSE_[A-Z_]+' | tr -s '[:space:]' ' ' || true)
     [ -z "$compose_vars" ] || log "WARN: the restored .env changes what Compose runs; check it before 'make up': $compose_vars"
 
     recover_databases "${snap[1]}" "${snap[2]}" "${snap[3]}" "$want"
@@ -559,7 +561,7 @@ cmd_recover() {
     done
     for f in "$snap_backups"/*.tar; do
         key=$(basename "$f" | sed -E "s/${ARCHIVE_RE}\$//")
-        [[ " ${RECOVER_KEYS[*]} " == *" $key "* ]] || log "WARN: not restored, no such volume in docker-compose.yml: $(basename "$f")"
+        [[ " ${RECOVER_KEYS[*]} " == *" $key "* ]] || log "WARN: not restored, no such volume in the chosen compose files: $(basename "$f")"
     done
 
     recover_check "$snap_env"   # verifying took time as well

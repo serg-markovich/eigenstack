@@ -19,12 +19,13 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 - New install: `make init DOMAIN=…` · invite Vaultwarden users: `make vault-admin-on` / `make vault-admin-off`
 - Backups: `sudo make backup` · `sudo make db-backup` · `sudo make restore-test` · `make offsite` / `make restore` · fresh install only: `sudo make recover` (all via `scripts/backup.sh`)
 - Test VM (local, no live stack): `tests/vm.sh`, guide `docs/test-vm.md`
-- Real stack, only in the VM or CI: `EIGEN_STACK_TEST=1 tests/stack.sh [full|upgrade]` (deletes the stack of its machine)
+- Real stack, only in the VM or CI: `EIGEN_STACK_TEST=1 tests/stack.sh [full|single|upgrade]` (deletes the stack of its machine)
 - Report for the client, German: `sudo make report` (read-only)
 - Host: `sudo make host-audit` (read-only) · `bash scripts/health-alert.sh`
 
 ## Where things live
-- `docker-compose.yml` — single source of truth: services, networks, Traefik labels.
+- `compose.core.yml` (Traefik, socket-proxy) + one `compose.<service>.yml` each — single source of truth: services, networks, Traefik labels.
+  `docker-compose.yml` only lists the default set; `COMPOSE_FILE` in `.env` replaces it.
 - `traefik/traefik.yml` — static config (restart needed); `traefik/dynamic/` — TLS options and headers (hot reload).
 - `fail2ban/`, `scripts/logrotate-eigenstack.conf` — host-level, deployed manually; guides in `docs/`.
 - `.claude/skills/session/`: `/session` · `.claude/rules/services.md`: adding a service (loads with compose and Traefik files).
@@ -35,14 +36,14 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 - New env var → add it to `.env.example` (name and placeholder only).
 
 ## Git
-- Anything the VPS runs (`docker-compose.yml`, `scripts/`, `traefik/`, `fail2ban/`, `Makefile`, image bumps) →
+- Anything the VPS runs (`docker-compose.yml`, `compose.*.yml`, `scripts/`, `traefik/`, `fail2ban/`, `Makefile`, image bumps) →
   branch `<type>/<topic>` + PR: CI gates it, and the branch is tested on the VPS before merge.
 - Docs only (`*.md`, `docs/`, `.env.example`) → commit straight to `main`.
 - Merging does not deploy: the owner runs `git pull` + `make update`.
 
 ## Done means
 - `make verify`, `make lint` and `make test` pass (CI runs `lint` and `test`, plus `compose config` with `.env.example`).
-- Change to compose, `.env.example`, scripts or Traefik → `tests/stack.sh` passes, both modes (CI: workflow "Real stack").
+- Change to compose, `.env.example`, scripts or Traefik → `tests/stack.sh` passes, all modes (CI: workflow "Real stack").
 - Behavior change in `backup.sh` / `host-audit.sh` / `smoke.sh` / `health-alert.sh` / `report.sh` / `init.sh` / `vault-admin.sh` → add or update a case in `tests/test-<script>.sh` (`init.sh` and `vault-admin.sh` share `test-init.sh`).
 - Docs match the code: when a change makes README, `docs/` or `.env.example` stale, fix them in the same
   commit (grep for the old name/value).

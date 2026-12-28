@@ -11,7 +11,7 @@ and automations on one server of their own.
 
 Technically: one VPS with Docker Compose and Traefik v3. Every claim below was verified on the live server, not just configured.
 
-**Status:** MAINTENANCE — deployed, `v2.0.0`. Services today: Vaultwarden, n8n.
+**Status:** MAINTENANCE — deployed, `v2.0.0`. Services today: Vaultwarden, n8n; [run only the ones you need](#choosing-services).
 
 ## What you get
 
@@ -26,7 +26,7 @@ Technically: one VPS with Docker Compose and Traefik v3. Every claim below was v
 | Alerting | Telegram on state change + healthchecks.io heartbeat (alerts when the host or cron is dead) | stopped n8n → alert → "resolved" |
 | Disk hygiene | Docker log rotation, logrotate for host logs, unused images pruned on update | `docker inspect`, `logrotate -d` |
 | Scripts | `init.sh`, `vault-admin.sh`, `backup.sh`, `host-audit.sh`, `smoke.sh`, `report.sh`, `health-alert.sh` tested with mocked `docker`/`restic`/`curl` in an isolated container; pinned shellcheck | CI on every PR: `make lint` + `make test` |
-| Whole stack | Install, users, backup, restore test, loss of everything, recovery, the upgrade from the last release and the way back, with real containers | CI on every PR that touches the stack: [`tests/stack.sh`](tests/stack.sh) |
+| Whole stack | Install, users, backup, restore test, loss of everything and recovery, both with all services and with Vaultwarden alone; the upgrade from the last release and the way back, with real containers | CI on every PR that touches the stack: [`tests/stack.sh`](tests/stack.sh) |
 
 ```mermaid
 flowchart LR
@@ -44,7 +44,7 @@ flowchart LR
 ```
 
 ## Design principles
-- **Fewer moving parts:** one compose file, one `.env`, host jobs in root cron; no service without a concrete need.
+- **Fewer moving parts:** one compose file per service, one `.env`, host jobs in root cron; no service without a concrete need.
 - **Safe defaults:** signups closed, nothing but Traefik publishes ports, secrets only in `.env` and `/etc/eigenstack/` (700).
 - **Trust only what was tested:** bans, alerts and restores are live-tested; docs record how to repeat each test.
 
@@ -75,7 +75,7 @@ Check the host against this baseline any time: `sudo make host-audit` (read-only
 
 ## Backup
 
-`scripts/backup.sh` (run as root, `sudo make backup`) discovers every named, non-external volume in `docker-compose.yml` together with the services that mount it, stops those services, writes plain `backups/<volume>-<ts>.tar` per volume (no gzip, so restic can deduplicate), verifies each archive, **always** starts the services again (EXIT trap), prunes local archives >7 days, then pushes offsite via restic and pings healthchecks.io once the whole chain succeeded (`/fail` otherwise). A new service with a named volume is backed up automatically; opt a volume out with a label:
+`scripts/backup.sh` (run as root, `sudo make backup`) discovers every named, non-external volume of the chosen services together with the services that mount it, stops those services, writes plain `backups/<volume>-<ts>.tar` per volume (no gzip, so restic can deduplicate), verifies each archive, **always** starts the services again (EXIT trap), prunes local archives >7 days, then pushes offsite via restic and pings healthchecks.io once the whole chain succeeded (`/fail` otherwise). A new service with a named volume is backed up automatically; opt a volume out with a label:
 
 ```yaml
 volumes:
@@ -138,51 +138,38 @@ server admins, certificates, running services, sorted by the six questions of th
 - It only reads, sends nothing, and holds no secrets and no IP addresses. It does name the server admins, so treat the file as internal.
 - Backups count from the log of the [cron jobs](docs/host-setup.md#7-scheduled-jobs-root-cron), not when started by hand.
 
-## Adding & removing services
+## Choosing services
 
-Paste this block at the end of `docker-compose.yml` and replace `<name>`, `<NAME>`, `<image>:<version>`, `<port>`:
+Each service has its own file: `compose.vaultwarden.yml`, `compose.n8n.yml` (with its runner). `compose.core.yml` is the base with Traefik and the
+socket-proxy. By default everything runs. To run only some of them, name the files in `.env`, for example only the password manager:
 
-```yaml
-  # ---------------------------------------------------------------------------
-  # <name> — what it does, in one line
-  # ---------------------------------------------------------------------------
-  <name>:
-    image: <image>:<version>             # current stable release from the upstream releases page (check the major)
-    container_name: eigenstack-<name>
-    <<: *hardening                       # no capabilities; if it fails to start, add only what it needs with `cap_add`
-    restart: unless-stopped
-    networks:
-      - eigen-<name>                     # also add it under the top-level `networks:` (with `name:`) and to `traefik`
-    volumes:
-      - <name>-data:/data                # only if it keeps state; also add `<name>-data:` under the top-level `volumes:`
-    environment:
-      - TZ=${TZ}
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.<name>.rule=Host(`${<NAME>_HOST}`)"
-      - "traefik.http.routers.<name>.tls=true"
-      - "traefik.http.routers.<name>.tls.certresolver=le"
-      - "traefik.http.routers.<name>.entrypoints=websecure"
-      - "traefik.http.routers.<name>.service=<name>"
-      - "traefik.http.services.<name>.loadbalancer.server.port=<port>"   # port the app listens on inside the container
-    logging: *default-logging
-    mem_limit: 256m                      # starting point; adjust after watching `docker stats`
-    healthcheck:                         # drop only if the image has its own HEALTHCHECK
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:<port>/"]   # use a tool the image contains
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 60s
-      start_interval: 2s                 # Traefik routes only to healthy containers: quick checks = short restarts
+```bash
+COMPOSE_FILE=compose.core.yml:compose.vaultwarden.yml
 ```
 
+Then `make up && make smoke`. Backup, restore test, recovery, alerts, report and audit follow the choice.
+- `make up` removes the containers of a service that is no longer chosen. Its data stays in the volume, but is **no longer backed up**. Choose it again and
+  the data is back; delete it for good with `docker volume rm eigenstack_<volume>`.
+- After adding a service run `sudo make backup`: the restore test checks only what the newest backup contains.
+- With `COMPOSE_FILE` set, a `docker-compose.override.yml` is loaded only if you add it at the end of the list.
+
+## Adding & removing services
+
+1. Copy the template [docs/service-template.yml](docs/service-template.yml) to `compose.<name>.yml` and replace `<name>`, `<NAME>`,
+   `<image>:<version>`, `<port>`. Without data of its own the service needs no `volumes`.
+2. Add `<NAME>_HOST=<name>.yourdomain.de` to `.env.example`, and the real value to `.env` on the server.
+3. Add the file to the list in `docker-compose.yml` (the default set). On a server with `COMPOSE_FILE` add it there. A service only for your own
+   server needs just that and no change to files of this repo.
+4. `make verify` → branch + PR → on the server `git pull`, `make up`, `make smoke`.
+
+Security headers and TLS options apply to every router via the entrypoint; wildcard DNS needs no step; a named volume is backed up automatically.
+
 The two values only you can decide, and how to check them:
-- **Healthcheck:** `make smoke` fails a service that is not `healthy`. Built-in check? After `docker pull <image>:<version>`: `docker image inspect -f '{{json .Config.Healthcheck}}' <image>:<version>` (not `null` → you can drop the block, like Vaultwarden). Which tool is in the image? `docker run --rm --entrypoint sh <image>:<version> -c 'command -v wget curl'`.
+- **Healthcheck:** `make smoke` fails a service that is not `healthy`. Built-in check? After `docker pull <image>:<version>`: `docker image inspect -f '{{json .Config.Healthcheck}}' <image>:<version>` (not `null` → you can drop the block). Which tool is in the image? `docker run --rm --entrypoint sh <image>:<version> -c 'command -v wget curl'`.
 - **Memory:** start with 256m, check `docker stats` after a day of use, and set about 1.5× the peak.
 
-Then add `<NAME>_HOST=<name>.yourdomain.de` to `.env.example` (and the real value to `.env` on the server), run `make verify` → branch + PR → on the server `git pull`, `make up`, `make smoke`. Security headers and TLS options apply to every router via the entrypoint; wildcard DNS needs no step; a named volume is backed up automatically.
-
-Removing: delete the block, its volume declaration (if unused) and the `<NAME>_HOST` lines, same PR flow; on the server `docker compose up -d --remove-orphans`. The data stays in the volume until `docker volume rm eigenstack_<volume>`.
+Removing: delete the file, its line in `docker-compose.yml` and the `<NAME>_HOST` lines, same PR flow; on the server `make up`. The data stays in the
+volume until `docker volume rm eigenstack_<volume>`.
 
 ## Limitations
 

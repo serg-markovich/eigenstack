@@ -96,24 +96,21 @@ else
     fi
 fi
 
-# --- TLS cert expiry for every *_HOST in .env ---
-if [ -r "$ROOT/.env" ]; then
-    while IFS='=' read -r var host; do
-        case "$var" in *_HOST) ;; *) continue ;; esac
-        host=${host//\"/}; host=${host//\'/}
-        [ -n "$host" ] || continue
-        end_date=$(echo | timeout 15 openssl s_client -connect "${host}:443" -servername "$host" 2>/dev/null \
-            | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)
-        if [ -z "$end_date" ]; then
-            issues+=("TLS check failed for $host (no cert answer)")
-            continue
-        fi
-        days=$(( ($(date -d "$end_date" +%s) - $(date +%s)) / 86400 ))
-        if [ "$days" -lt "$CERT_DAYS" ]; then
-            issues+=("TLS cert for $host expires in ${days} days")
-        fi
-    done < <(grep -E '^[A-Z0-9_]+_HOST=' "$ROOT/.env" || true)
-fi
+# --- TLS cert expiry for every Traefik Host() of the chosen services ---
+# shellcheck disable=SC2016  # backticks are literal Traefik rule syntax
+hosts="$(cd "$ROOT" && docker compose config 2>/dev/null | grep -oE 'Host\(`[^`]+`\)' | sed -E 's/Host\(`([^`]+)`\)/\1/' | sort -u)"
+for host in $hosts; do
+    end_date=$(echo | timeout 15 openssl s_client -connect "${host}:443" -servername "$host" 2>/dev/null \
+        | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)
+    if [ -z "$end_date" ]; then
+        issues+=("TLS check failed for $host (no cert answer)")
+        continue
+    fi
+    days=$(( ($(date -d "$end_date" +%s) - $(date +%s)) / 86400 ))
+    if [ "$days" -lt "$CERT_DAYS" ]; then
+        issues+=("TLS cert for $host expires in ${days} days")
+    fi
+done
 
 # --- report: alert on change, remind, announce recovery ---
 now=$(date +%s)

@@ -9,11 +9,13 @@ set -uo pipefail
 setup() {
     export STACK_DIR="$T/repo" STATE_FILE="$T/state/health.state" ALERT_ENV="$T/alert.env"
     printf 'TG_BOT_TOKEN=tok\nTG_CHAT_ID=1\nHEALTHCHECKS_URL=https://hc.test/id\n' >"$ALERT_ENV"
-    printf 'N8N_HOST=n8n.example.test\nTZ=UTC\n' >"$T/repo/.env"
+    # hosts come from the chosen services, not from .env: n8n may be there with its host, but not chosen; SMTP_HOST is no web host
+    printf 'N8N_HOST=other.example.test\nSMTP_HOST=smtp.example.test\nTZ=UTC\n' >"$T/repo/.env"
     printf 'n8n|running|healthy\ntraefik|running|healthy\n' >"$T/ps"
     mock docker '
 case "$*" in
   info) exit "${DOCKER_RC:-0}" ;;
+  "compose config") echo "      traefik.http.routers.n8n.rule: Host(\`n8n.example.test\`)" ;;
   "compose config --services") printf "%s\n" n8n traefik ;;
   "compose ps -a "*) cat "$T/ps" ;;
   *) exit 99 ;;
@@ -44,6 +46,8 @@ case_ok() {
     expect "exit 0" [ "$rc" -eq 0 ]
     expect "heartbeat" has "$CALLS" '^curl .*https://hc.test/id$'
     expect "no Telegram" has_not "$CALLS" "$tg"
+    expect "certificate of the chosen host" has "$CALLS" '^openssl s_client .*n8n.example.test'
+    expect "no other host" has_not "$CALLS" '(other|smtp).example.test'
 }
 
 case_services() {

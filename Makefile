@@ -18,8 +18,13 @@ vault-admin-off:
 	@bash scripts/vault-admin.sh off
 
 ## Validate the stack config (the agent/CI check; does not touch running services)
+## the chosen set, the base with each single service file, and the template for new services
 verify:
 	docker compose config --quiet
+	@set -e; for f in $(filter-out compose.core.yml,$(wildcard compose.*.yml)); do \
+		COMPOSE_FILE=compose.core.yml:$$f docker compose config --quiet; echo "✅ $$f works alone"; done
+	@sed 's/<name>/example/g; s/<NAME>/EXAMPLE/g; s/<image>:<version>/example:1/; s/<port>/80/g' docs/service-template.yml \
+		| EXAMPLE_HOST=example.test docker compose -f compose.core.yml -f - config --quiet
 	@echo "✅ compose config OK"
 
 ## Shellcheck all scripts with the pinned version (same image locally and in CI; bump tag + digest together)
@@ -35,20 +40,20 @@ test:
 	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
 		-e EIGEN_TEST_SANDBOX=1 -v "$(CURDIR):/src:ro" $(TEST_IMAGE) bash /src/tests/run.sh
 
-## Start all services
+## Start the chosen services, remove containers of services that are no longer chosen (their volumes stay)
 up: runner-token
-	docker compose up -d
+	docker compose up -d --remove-orphans
 	@echo "✅ eigenstack is up"
 	@make status
 
 ## Stop all services
 down:
-	docker compose down
+	docker compose down --remove-orphans
 	@echo "⏹️  eigenstack is down"
 
 ## Restart all services
 restart: runner-token
-	docker compose down && docker compose up -d
+	docker compose down --remove-orphans && docker compose up -d
 
 ## Follow logs (all services)
 logs:
@@ -67,7 +72,7 @@ smoke:
 ## (old versions are never removed by Docker; n8n alone is ~2 GB per version)
 update: runner-token
 	docker compose pull
-	docker compose up -d
+	docker compose up -d --remove-orphans
 	docker image prune -af
 
 ## Back up every compose volume, then push offsite (see scripts/backup.sh)

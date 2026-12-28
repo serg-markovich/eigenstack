@@ -39,7 +39,8 @@ setup() {
         "80/tcp                     ALLOW IN    Anywhere" "443/tcp                    ALLOW IN    Anywhere" >"$T/ufw"
     mock ufw 'cat "$T/ufw"'
     printf 'eigenstack-traefik\t0.0.0.0:80->80/tcp, [::]:443->443/tcp\neigenstack-n8n\t5678/tcp\n' >"$T/dockerps"
-    mock docker '[ "$1" = ps ] && cat "$T/dockerps"'
+    printf '%s\n' traefik vaultwarden n8n >"$T/services"
+    mock docker 'case "$*" in ps*) cat "$T/dockerps" ;; "compose config --services") cat "$T/services" ;; esac'
     printf '%s\n' "LISTEN 0 4096 0.0.0.0:22 0.0.0.0:*" "LISTEN 0 4096 [::]:443 [::]:*" \
         "LISTEN 0 100 127.0.0.1:25 0.0.0.0:*" "LISTEN 0 100 [::1]:25 [::]:*" >"$T/ss"
     mock ss 'cat "$T/ss"'
@@ -118,6 +119,12 @@ case_fail2ban() {
     expect "nftables" fails 'jail sshd uses an nftables action'
     expect "missing jail" fails 'jail traefik-vaultwarden not loaded'
     expect "prefix is not a match" has "$T/out" '✅ jail traefik-n8n loaded'
+    echo sshd >"$T/jails"
+    printf '%s\n' traefik vaultwarden >"$T/services"; audit
+    expect "chosen service needs its jail" fails 'jail traefik-vaultwarden not loaded'
+    expect "service not chosen → no jail needed" has_not "$T/out" 'traefik-n8n'
+    : >"$T/services"; audit
+    expect "choice unreadable → all jails needed" fails 'jail traefik-n8n not loaded'
 }
 
 case_secrets() {

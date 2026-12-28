@@ -4,10 +4,21 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 ### Added
+- Choose the services: `COMPOSE_FILE` in `.env` runs, for example, only the password manager. Without it everything runs as before, and an update
+  recreates no container because of this change: [README](README.md#choosing-services).
 - n8n Code nodes run in their own container `n8n-runner`, without access to the credentials, the database and the environment of n8n. Python works
   in Code nodes again (native Python, no imports). It may use up to 512 MB of RAM. `make update` adds the new secret `N8N_RUNNERS_AUTH_TOKEN` to
   `.env`; start the stack with `make`, not with `docker compose up -d`: [docs/updating.md §5](docs/updating.md#5-the-n8n-runner).
 - `EXECUTIONS_DATA_MAX_AGE` in `.env`: hours until finished n8n executions are deleted (default 336 = 14 days, as before).
+
+### Changed
+- One compose file per service: `compose.core.yml`, `compose.vaultwarden.yml`, `compose.n8n.yml`. `docker-compose.yml` lists the default set.
+  New services start from `docs/service-template.yml`.
+- `make up`, `make down`, `make restart` and `make update` also remove containers of the stack that are no longer in the compose files. Volumes stay.
+
+### Fixed
+- `health-alert.sh` checks the certificates of the services that run, not every `*_HOST` in `.env`: `SMTP_HOST` caused a false alert if the mail
+  server does not answer on port 443.
 
 ## [2.0.0] - 2026-12-28
 The base is now installed, backed up, destroyed, recovered and upgraded with real containers in CI for every change to the stack. New for the
