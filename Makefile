@@ -1,7 +1,17 @@
 # eigenstack Makefile
 # Usage: make <target>
 
-.PHONY: verify lint test up down restart logs status smoke backup offsite restore restore-test recover host-audit update
+.PHONY: init vault-admin-on vault-admin-off db-backup verify lint test up down restart logs status smoke backup offsite restore restore-test recover host-audit update
+
+## New install: write .env from .env.example with random secrets. Refuses if .env exists
+init:
+	@bash scripts/init.sh "$(DOMAIN)"
+
+## Vaultwarden /admin page, needed only to invite users
+vault-admin-on:
+	@bash scripts/vault-admin.sh on
+vault-admin-off:
+	@bash scripts/vault-admin.sh off
 
 ## Validate the stack config (the agent/CI check; does not touch running services)
 verify:
@@ -60,6 +70,10 @@ update:
 ## Run with sudo — needs /etc/eigenstack/restic.env. Services are stopped briefly.
 backup:
 	bash scripts/backup.sh
+
+## Copy the live SQLite databases and push them offsite (hourly cron; stops nothing; run with sudo)
+db-backup:
+	bash scripts/backup.sh db
 
 ## Push backups/ + .env offsite via restic (offsite storage)
 ## Requires /etc/eigenstack/restic.env — see README "Offsite backup"
