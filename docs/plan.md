@@ -1,7 +1,7 @@
 # eigenstack — plan
 
 ## Now
-MAINTENANCE. Stack: Traefik v3.8.0, socket-proxy `3.4` (digest-pinned), Vaultwarden 1.37.5, n8n 3.6.0.
+MAINTENANCE. Stack: Traefik v3.8.3, socket-proxy `3.4` (digest-pinned), Vaultwarden 1.38.0, n8n 3.7.6.
 All `healthy`; `make smoke` and `restore-test` green. Host jobs: `docs/host-setup.md` §7; monitoring: README "Monitoring".
 Host-specific details (provider, versions, resources) are kept outside the repo.
 
@@ -30,7 +30,7 @@ Split: steps 1–2 one session (no VPS code), 3 one session (PR), 4–5 one sess
    State: done, `tests/vm.sh` + `docs/test-vm.md`.
 3. `backup.sh`: restore the latest snapshot (`.env` + volumes) into a fresh install; refuses if `.env` exists or a
    target volume is non-empty. Test case + Makefile target. Result: `make verify/lint/test` green, restore passes on the VM.
-   State: done, passed on the VM (branch `feat/data-safety`, not merged).
+   State: done, passed on the VM.
 4. Offsite the server cannot delete: drop `--prune` from the server (`restic_push` in `backup.sh`); old snapshots are
    pruned from the laptop. Attack drill on the VM: delete repo files with its key, then restore from the storage's
    snapshot. Result: the delete did not stop the restore.
