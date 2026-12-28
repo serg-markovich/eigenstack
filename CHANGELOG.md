@@ -3,53 +3,47 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
-**Upgrade of an existing server:** follow `docs/updating.md` §5.
-- **Changed:** the Traefik dashboard is no longer public. It listens on `127.0.0.1:8081`, reached through an SSH tunnel; `TRAEFIK_DASHBOARD_HOST` is gone. The fail2ban jail `traefik-dashboard` is replaced by `traefik-n8n` (failed n8n logins).
-- **Changed:** `eigen-web` is replaced by one network per service. All containers drop their Linux capabilities and get a process limit; Traefik, socket-proxy and Vaultwarden run with a read-only root filesystem.
-- New hourly job `backup.sh db`: online copies of all SQLite databases, used by `make recover`. Data loss is now up to 1 hour instead of 24 for everything in the databases.
-- New `RESTIC_APPEND_ONLY=1`: the server only adds snapshots. `host-audit` warns when it is not set.
-- New `make init DOMAIN=…` writes `.env` with random secrets; `make vault-admin-on` / `vault-admin-off` open the Vaultwarden admin page only while inviting users.
+The base is now installed, backed up, destroyed, recovered and upgraded with real containers in CI for every change to the stack. New for the
+owner of a server: a report in plain German. New for whoever operates it: one command each for install, checks and recovery.
+
+**Upgrading needs steps by hand on the server:** [docs/updating.md §5](docs/updating.md#5-from-v120), about 30 minutes. A new install follows the README.
+
+### Changed
+- The Traefik dashboard is no longer public. It listens on `127.0.0.1:8081` and is reached through an SSH tunnel; `TRAEFIK_DASHBOARD_HOST` is gone.
+- One network per service instead of `eigen-web`: a compromised service cannot reach the others. All containers drop their Linux capabilities and
+  get a process limit; Traefik, socket-proxy and Vaultwarden run with a read-only root filesystem.
+- Vaultwarden `/admin` is off unless `make vault-admin-on` opens it for inviting users.
+- Images: Traefik 3.6.1 → 3.8.3, Vaultwarden 1.37.2 → 1.38.0 (security fixes; clients from 2026.12 need it), n8n 1.123.102 → 3.7.6, socket-proxy
+  v0.5.0 → 3.4 pinned by digest. n8n 3 blocks `$env` in Code nodes and switches Execute Command off.
+- fail2ban: jail `traefik-n8n` (failed n8n logins) replaces `traefik-dashboard`; new `sshd` jail with iptables, because the stock nftables action
+  fails on some hosts.
+- Backup archives are named after the volume. `backup.sh` finds the volumes itself (opt out with the label `eigenstack.backup=false`).
+- Restarts are shorter: healthchecks run every 2 s after a start. Traefik used to wait up to 60 s for the first one, also in every nightly backup.
+- `make update` deletes images that no container uses.
+- Docs hold the current state only: new host baseline `docs/host-setup.md`, `docs/disaster-recovery.md`, `docs/updating.md`, `docs/users.md`,
+  `docs/handover.md`, `docs/compliance.md` (GDPR notes). MIT license, `SECURITY.md`.
+
+### Added
+- `make report`: a short German report for the owner along the STABIL questions; what the server cannot know is „nicht geprüft".
+- `make init DOMAIN=…` writes `.env` with random secrets.
+- `make recover`: fills a fresh server (`.env` and volumes) from an offsite snapshot. It checks everything before it writes and refuses if data exists.
+- `make restore-test` (monthly): the latest snapshot in isolated throw-away containers, with health and SQLite checks.
+- `make db-backup` (hourly): online copies of the databases. Data loss is now up to 1 hour instead of 24 for everything in them.
+- `make smoke` after every update, `sudo make host-audit` for the host, both read-only. `host-audit` also finds a server that no longer looks for
+  security updates because `apt-daily.timer` is off, as in some provider images.
+- `RESTIC_APPEND_ONLY=1`: the server only adds snapshots. `RESTIC_OPTION`: one `-o` value for every restic call.
 - Optional mail for Vaultwarden and n8n through one SMTP mailbox (`SMTP_*`).
-- Restarts are shorter: healthchecks run every 2 s after a start. Traefik does not route to a container before its first check, which took up to 60 s, also in every nightly backup.
-- New guides: users, handover, GDPR notes.
-- New `make report`: a short German report for the owner of the server along the STABIL questions; what the server cannot know is „nicht geprüft".
-- `host-audit` fails when `apt-daily.timer` is off. Some provider images switch it off: then no security update is ever found, and "no pending updates" was wrong.
-- New `tests/stack.sh`, also in CI: the real containers with a local certificate authority, from `make init` through backup, loss and recovery, and the upgrade from the last release.
-- `make init` could fail at random after asking `htpasswd` for the dashboard password (a closed pipe under `pipefail`); it then wrote nothing.
-- Install fixes found on a clean Ubuntu 24.04: `docs/host-setup.md` §1 installs `make`, `restic` and `htpasswd`, and creates the log folders. Without them fail2ban did not start at all (including the `sshd` jail) and the cron jobs could not run before the first manual backup.
-- Quick Start covers the first n8n and Vaultwarden user; `.env` is created with mode 600; new section "Limitations".
-- `make smoke` waits for a certificate or a page that is not there yet: it used to fail right after the first `make up` or an n8n restart.
-- `ACME_EMAIL` removed: Traefik ignores environment variables when it has a config file, so the address was never used. The line in an existing `.env` can go.
-- New `docs/disaster-recovery.md`; `tests/vm.sh` + `docs/test-vm.md`: a local throw-away VM for install and recovery drills.
-- New `make recover` (`backup.sh recover [snapshot-id]`): fills a fresh install (`.env` + volumes) from an offsite snapshot, also from another host or repo path. Refuses if `.env`, running containers or volume data exist; archives and the paths in the snapshot are checked first, `.env` is written last.
-- `health-alert.sh` checks the services again when a backup has been running for 30 minutes: a stuck `backup.sh` used to switch these checks off for as long as it hung. The script now has tests.
-- Optional `RESTIC_OPTION` in `restic.env`: one `-o` value for every restic call.
-- `make offsite` now pings healthchecks `/fail` when the upload fails (the `ERR` trap never fired inside `restic_push`) and skips `restic forget --prune` after a failed upload.
-- CI: `actions/checkout` pinned by commit SHA.
-- Removed `make add-service` / `make remove-service`: the generated block had no `mem_limit`/`healthcheck` (so `make smoke` always failed it) and line-based YAML edits were fragile. README has a copy-paste service template instead, with how to pick the healthcheck and memory limit.
-- Script tests in `tests/` (`make test`, also in CI): `backup.sh` (stop/archive/restart order, services restarted and `/fail` on any failure, volume discovery and opt-out, retention, restore-test isolation/cleanup/SQLite check), `smoke.sh` (every ❌/⚠️ path) and `host-audit.sh` (every section). Run in a throw-away container: no network, no Docker socket, repo read-only.
-- shellcheck pinned to `v0.12.0` (by digest) for CI and local use: `make lint`.
-- `host-audit`: `cmd | grep -q` under `pipefail` could report a false result when the command got SIGPIPE (e.g. a `logrotate -d` error or a user cron job counted as clean); now uses here-strings.
-- `make restore-test` first removes leftovers of a run that died without cleanup (`eigenrt-*` containers/volumes, `restore-test/run-*`).
-- n8n `1.123.102 → 3.6.0` as a fresh install (instance was unused; old volume kept only in the backup). 3.x defaults: task runners, `$env` blocked in Code, Execute Command disabled, CSP enforced.
-- Images: traefik `v3.6.1 → v3.8.0`, vaultwarden `1.37.2 → 1.37.5` (deployed 2026-12-09, `make smoke` green).
-- Images: traefik `v3.8.0 → v3.8.3`, vaultwarden `1.37.5 → 1.38.0` (security fixes; clients 2026.12+ need it, accounts created with 1.38 need clients 2026.10.1+), n8n `3.6.0 → 3.7.6`.
-- New `make smoke` (`scripts/smoke.sh`): read-only post-update check — running image = compose tag, healthy, 0 restarts, log errors, HTTPS/cert/redirect per host, Traefik 5xx, fail2ban log format. `docs/updating.md` uses it instead of manual `curl`/log reading.
-- socket-proxy pinned to `3.4@sha256:…` (upstream deprecated versioned tags after `v0.5.0`; `3.4` is a weekly rebuild on haproxy 3.4). Same env API; ACLs re-tested (allowed: version/containers/networks/events; denied: images/volumes/info/POST).
-- Dependabot ignores n8n major versions; majors follow their own plan (`docs/updating.md`).
-- `backup.sh` logs a warning when a healthchecks URL is unset (success pings); `host-audit` checks that `restic.env`/`alert.env` set the expected variable names (names only, values never read).
-- `host-audit` fails on stray `*.env` files in the repo directory and on a `.env` that is not mode 600; `.gitignore` now covers `*.env`.
-- Added `LICENSE` (MIT), `SECURITY.md` (private vulnerability reporting) and `docs/updating.md` (Dependabot PR handling, update, rollback).
-- New `make host-audit` (`scripts/host-audit.sh`, run with `sudo`): read-only check of every "Check:" in `docs/host-setup.md` (sshd, UFW, published ports, unattended-upgrades, fail2ban jails/actions, `/etc/eigenstack` perms, root cron, logrotate); ✅/❌/⚠️ per item, exit 1 on any ❌. Also lists login accounts with SSH key fingerprints, warns about non-sudo accounts / docker-group members, pending reboot, upgradable packages, and unexpected public listening ports.
-- `backup.sh` discovers named volumes + owning services from `docker compose config` (opt-out label `eigenstack.backup=false`); archives are named `<volume>-<ts>.tar`. `add-service`/`remove-service` no longer touch backups.
-- `restic-offsite.sh` and `restic-restore.sh` merged into `backup.sh` subcommands (`run | offsite | restore | test`); `make backup/offsite/restore` unchanged.
-- New `make restore-test` (`backup.sh test`): latest snapshot → isolated throw-away containers → health + SQLite `integrity_check` → teardown → ping `HEALTHCHECKS_RESTORE_URL`; monthly root cron in `docs/host-setup.md` §7.
-- No personal paths/users in the repo: host templates use `/path/to/eigenstack` + `YOUR_USER`; `docs/host-setup.md` fills them from `$PWD`/`$(id -un)`; cron install is copy-paste and idempotent.
-- `docs/host-setup.md`: host baseline (SSH, UFW + Docker caveat, unattended-upgrades, fail2ban, secrets, root cron, logrotate) with checks and the reference VPS state.
-- `fail2ban/jail.d/sshd.conf`: stock `[sshd]` jail uses iptables instead of the nftables action that fails on some hosts.
-- README rewritten for the public repo: "What you get" (with how each item was verified), architecture diagram, design principles, host baseline.
-- `make update` now runs `docker image prune -af` (old image versions were never removed).
-- logrotate template renamed to `scripts/logrotate-eigenstack.conf`; also rotates `logs/alert.log` and `backups/backup.log`.
+- Tests: `tests/stack.sh` runs the real stack with a local certificate authority (CI and test VM), `make test` the scripts with mocks, `make lint`
+  a pinned shellcheck; `tests/vm.sh` is a throw-away VM for drills.
+
+### Fixed
+- `health-alert.sh` checks the services again when a backup hangs for 30 minutes; it used to stay silent as long as the backup hung.
+- `make offsite` reports a failed upload to healthchecks and does not prune after it.
+- Install on a clean Ubuntu 24.04: missing packages and log folders kept fail2ban and the cron jobs from starting.
+
+### Removed
+- `make add-service` / `make remove-service`: the README has a template to paste instead.
+- `ACME_EMAIL`: Traefik never used it.
 
 ## [1.2.0] - 2026-12-09
 Hardening release after a full audit; deployed and verified on the VPS.

@@ -18,9 +18,13 @@ Order: release → n8n → services as add-ons → first client.
 
 One numbered session = one conversation, in order unless the owner picks another. Procedure: the `/session` skill.
 
-## Session 3 — release
-After a week on the owner's VPS: `CHANGELOG.md` [Unreleased] → version, upgrade steps in `docs/updating.md` §5 tested, `git tag`, GitHub release.
-Self-hosters and clients then install tags, not `main`.
+## Session 3 — release v2.0.0
+Not before 2027-01-04 (a week on the owner's VPS since 2026-12-28). Why 2.0.0 and not 1.3.0: the upgrade needs steps by hand on the server and the
+public dashboard address is gone. The upgrade from v1.2.0 with data is tested on the VM by the written steps (`docs/updating.md` §5).
+1. VPS: `make smoke` and `sudo make host-audit` without ❌, the nightly backups of the week are there, `sudo make -s report` reads right.
+2. `CHANGELOG.md`: `[Unreleased]` → `[2.0.0] - <date>`. README "Status": `v2.0.0`. `docs/host-setup.md` §1: clone with `--branch v2.0.0`.
+3. `git tag -a v2.0.0`, GitHub release. Text: the CHANGELOG section, its first two paragraphs are the summary.
+Self-hosters and clients then install tags, not `main`, and `tests/stack.sh upgrade` starts from the new tag by itself.
 
 ## Session 4 — n8n ready for real use
 - Task runner as an external container (n8n: internal mode is deprecated), same version as n8n, in a network with n8n only, `*hardening`, no

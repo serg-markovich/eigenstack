@@ -19,5 +19,7 @@ Decisions of this repo with their reasons. Do not reverse one without asking the
 - 2026-12-28: Hourly SQLite online copies through restic. Instead of Litestream: one more container per database and its own restore path,
   for a gain (seconds instead of an hour) that this size does not need. n8n stays on SQLite for the same reason.
 - 2026-12-28: `RESTIC_APPEND_ONLY` is a switch, off by default, because storage that allows deletes needs pruning from the server.
+- 2026-12-28: `make report` reads the logs of the cron jobs. Instead of asking the restic repository, because the report must send nothing and
+  not touch the storage key. Backups started by hand are therefore not in it.
 - Script tests are plain bash with mocks on `PATH`, run only in an isolated throw-away container (`make test`),
   so a forgotten mock can never reach the live stack or host.

@@ -59,20 +59,54 @@ Security updates install daily (unattended-upgrades, [host-setup.md §4](host-se
 A Docker/containerd package upgrade restarts the daemon — containers come back by themselves (~1 min).
 When asked about a modified `sshd_config`, keep the local version. `sudo make host-audit` reports pending updates and reboots.
 
-## 5. One-time steps after v1.2.0
+## 5. From v1.2.0
 
-On the server, after `git pull` and `make update`, from the repo directory:
+Once, on a server that still runs v1.2.0. Plan 30 minutes; the services are away for one or two of them. Run everything from the repo directory.
+Tested on a server set up by the v1.2.0 docs, with data in Vaultwarden and n8n: both logins, the vault and the n8n credentials survive, also the
+step of n8n from 1.x to 3.x. Workflows were not part of the test: if you use them, read the n8n release notes first (Code nodes no longer read
+`$env`, Execute Command is off) and run each one once afterwards.
+
+**1. Backup with the old version.** It is the only way back: the new versions change their databases, and the old ones may not read them.
 
 ```bash
-# fail2ban: the dashboard jail is gone, n8n has one
-sudo rm -f /etc/fail2ban/filter.d/traefik-dashboard.conf /etc/fail2ban/jail.d/traefik-dashboard.conf
-sudo cp fail2ban/filter.d/traefik-n8n.conf /etc/fail2ban/filter.d/
-sudo cp fail2ban/jail.d/traefik-n8n.conf /etc/fail2ban/jail.d/
-sudo sed -i "s#/path/to/eigenstack#$PWD#" /etc/fail2ban/jail.d/traefik-n8n.conf
-sudo systemctl restart fail2ban
-docker network rm eigen-web          # no longer used
+sudo make backup
+```
+
+**2. New version.**
+
+```bash
+git pull
+make update
+sed -i '/^TRAEFIK_DASHBOARD_HOST=/d; /^ACME_EMAIL=/d' .env   # gone; health-alert.sh would report the old host as down
+docker compose restart traefik       # reads its static config only at the start
 make vault-admin-off                 # /admin only while you invite users
 ```
 
-Then repeat [host-setup.md §7](host-setup.md#7-scheduled-jobs-root-cron) for the hourly database job and run `sudo make host-audit`.
-`TRAEFIK_DASHBOARD_HOST` and `ACME_EMAIL` in `.env` are no longer used.
+**3. Host.** Safe to run again.
+
+```bash
+# fail2ban: the dashboard jail is gone, n8n and sshd have one
+sudo rm -f /etc/fail2ban/filter.d/traefik-dashboard.conf /etc/fail2ban/jail.d/traefik-dashboard.conf
+sudo cp fail2ban/filter.d/traefik-*.conf /etc/fail2ban/filter.d/
+sudo cp fail2ban/jail.d/*.conf /etc/fail2ban/jail.d/
+sudo sed -i "s#/path/to/eigenstack#$PWD#" /etc/fail2ban/jail.d/traefik-*.conf
+sudo systemctl restart fail2ban
+sudo chmod 755 backups logs logs/traefik               # logrotate skips folders that a group may write to
+sudo rm -f /etc/logrotate.d/traefik-access             # replaced by /etc/logrotate.d/eigenstack, next step
+sudo systemctl enable --now apt-daily.timer            # off in some provider images: then no update is ever found
+docker network rm eigen-web 2>/dev/null || true        # no longer used
+```
+
+**4. Cron and log rotation:** the blocks in [host-setup.md §7](host-setup.md#7-scheduled-jobs-root-cron) and
+[§8](host-setup.md#8-log-rotation). If you added IPs to `ignoreip` in a jail, add them again.
+
+**5. Check.** A new backup comes before the restore test: the new version names its archives differently.
+
+```bash
+make smoke
+sudo make backup && sudo make restore-test
+sudo make host-audit
+```
+
+v1.2.0 had no rules for the host itself. What `host-audit` finds in SSH, firewall and updates is explained in
+[host-setup.md §2–§4](host-setup.md#2-ssh-keys-only-no-root). The dashboard is reached through an SSH tunnel: README "Traefik dashboard".
