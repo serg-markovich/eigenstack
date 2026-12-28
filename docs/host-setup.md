@@ -110,7 +110,7 @@ It also checks that the expected variable names are set in `restic.env` / `alert
 All jobs need root (they read `/etc/eigenstack/*` and write root-owned `logs/`):
 
 ```bash
-{ sudo crontab -l 2>/dev/null | grep -v eigenstack/scripts/
+{ sudo crontab -l 2>/dev/null | grep -v eigenstack/scripts/ || true
   echo "0 3 * * *    /bin/bash $PWD/scripts/backup.sh >> $PWD/backups/backup.log 2>&1"
   echo "30 * * * *   /bin/bash $PWD/scripts/backup.sh db >> $PWD/backups/backup.log 2>&1"
   echo "0 4 1 * *    /bin/bash $PWD/scripts/backup.sh test >> $PWD/backups/backup.log 2>&1"

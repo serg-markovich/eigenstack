@@ -131,6 +131,8 @@ case_updates() {
     expect "automatic updates stopped" says '❗ handeln: Die automatische Installation .* lief zuletzt'
     setup; rm /var/lib/apt/periodic/upgrade-stamp; report
     expect "never ran" says '➖ nicht geprüft: Ob Sicherheitsupdates automatisch'
+    echo "Inst a [1] (2 Ubuntu:24.04/noble-security [amd64])" >"$T/apt"; report
+    expect "pending counts also when the automatic run is unknown" says '❗ handeln: 1 Sicherheitsupdate des'
     setup; export APT_RC=100; report
     expect "apt broken" says '➖ nicht geprüft: Ob Sicherheitsupdates des'
 }

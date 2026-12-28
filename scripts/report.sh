@@ -129,9 +129,10 @@ updates() {
     elif ! pending="$(apt-get -s upgrade 2>/dev/null)"; then na "Ob Sicherheitsupdates des Betriebssystems ausstehen."
     else
         pending="$(grep -c '^Inst .*-security' <<<"$pending")"
-        if [ -z "$stamp" ]; then na "Ob Sicherheitsupdates automatisch installiert werden. Zurzeit ausstehend: $pending."
-        elif [ "$(age "$stamp")" -gt $((UPDATE_DAYS * 86400)) ]; then act "Die automatische Installation von Sicherheitsupdates lief zuletzt am $(day "$stamp"). Ausstehend: $pending."
-        elif [ "$pending" -gt 0 ]; then act "$(many "$pending" "Sicherheitsupdate" "Sicherheitsupdates") des Betriebssystems noch nicht installiert, obwohl die Automatik läuft."
+        if [ "$pending" -gt 0 ]; then act "$(many "$pending" "Sicherheitsupdate" "Sicherheitsupdates") des Betriebssystems noch nicht installiert."; fi
+        if [ -z "$stamp" ]; then na "Ob Sicherheitsupdates automatisch installiert werden."
+        elif [ "$(age "$stamp")" -gt $((UPDATE_DAYS * 86400)) ]; then act "Die automatische Installation von Sicherheitsupdates lief zuletzt am $(day "$stamp")."
+        elif [ "$pending" -gt 0 ]; then note "Die automatische Installation lief zuletzt am $(day "$stamp")."
         else ok "Sicherheitsupdates des Betriebssystems werden täglich installiert, zuletzt geprüft am $(day "$stamp"). Keines steht aus."; fi
     fi
     if [ -e "$REBOOT_FLAG" ]; then act "Der Server braucht einen Neustart, damit installierte Updates wirken."; fi
