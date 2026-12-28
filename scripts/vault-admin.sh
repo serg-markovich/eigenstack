@@ -67,7 +67,8 @@ print(json.load(sys.stdin)["services"]["vaultwarden"]["environment"]["DOMAIN"])'
         set_token <<<""
         docker compose up -d --wait vaultwarden
         # settings saved on the admin page win over .env, a token among them would keep the page open
-        if docker compose exec -T vaultwarden grep -q '"admin_token"' /data/config.json 2>/dev/null; then
+        # </dev/null: `exec` would swallow the rest of a pasted block of commands
+        if docker compose exec -T vaultwarden grep -q '"admin_token"' /data/config.json </dev/null 2>/dev/null; then
             die "/admin is still on: /data/config.json sets admin_token. Turn it on again, clear 'Admin token' there and save"
         fi
         echo "✅ /admin is off"

@@ -16,7 +16,7 @@ case "$*" in
   *"vaultwarden hash") read -r -p "Password: " a; read -r -p "Confirm Password: " b; [ "$a" = "$b" ] || exit 1
      echo "ADMIN_TOKEN='"'"'\$argon2id\$v=19\$m=65540,t=3,p=4\$salt+/\$hash+/'"'"'" ;;
   *"config --format json") echo "{\"services\":{\"vaultwarden\":{\"environment\":{\"DOMAIN\":\"https://vault.x.test\"}}}}" ;;
-  *"exec -T"*) [ -n "${SAVED_TOKEN:-}" ] ;;
+  *"exec -T"*) cat >/dev/null; [ -n "${SAVED_TOKEN:-}" ] ;;
 esac'
 }
 init() { rc=0; bash "$R/scripts/init.sh" "$@" >"$T/out" 2>&1 || rc=$?; }
@@ -71,6 +71,7 @@ case_admin() {
     admin off
     expect "off: exit 0" [ "$rc" -eq 0 ]
     expect "off: token empty" has "$R/.env" '^VAULTWARDEN_ADMIN_TOKEN=$'
+    expect "leaves stdin alone" [ "$(printf 'next\n' | { bash "$R/scripts/vault-admin.sh" off >/dev/null 2>&1; cat; })" = next ]
     SAVED_TOKEN=1 admin off
     expect "token saved in config.json → error" [ "$rc" -eq 1 ]
     expect "says why" has "$T/out" 'still on: /data/config.json'
