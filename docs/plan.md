@@ -15,17 +15,9 @@ change whoever operates it. Between two ways take the one that is simpler and mo
 - The owner's VPS is staging: updates are tested there, others install a tagged release.
 - Every session must stay usable for a single self-hoster too.
 
-Order: services as add-ons → first client.
+Next: first client.
 
 One numbered session = one conversation, in order unless the owner picks another. Procedure: the `/session` skill.
-
-## Session 5 — services as add-ons
-One file per service (`services/vaultwarden.yml`, `services/n8n.yml` with its runner), chosen in `.env` through `COMPOSE_FILE`; `docker-compose.yml` keeps Traefik and
-socket-proxy. Reason: someone who wants only a password manager should not run n8n. A service file brings its network and adds it to Traefik itself.
-- Without a choice in `.env` everything runs as today: an existing server changes nothing at `git pull`.
-- Backup, restore test, `recover` (it warns about `COMPOSE_*` in `.env` today), smoke, health alert, audit and Dependabot must follow the choice.
-- README template and `.claude/rules/services.md` become a template file. No new service in this session (see "Not now").
-Done when: `tests/stack.sh` passes with both services and with Vaultwarden alone.
 
 ## Session 6 — first client setup
 - Layout: chassis as a checkout of a tag, everything of the client in `.env` and `docker-compose.override.yml` (with `COMPOSE_FILE` it must be
