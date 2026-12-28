@@ -2,6 +2,7 @@
 
 ## Now
 MAINTENANCE. Stack: Traefik v3.8.3, socket-proxy `3.4` (digest-pinned), Vaultwarden 1.38.0, n8n 3.7.6 with its runner.
+One compose file per service, chosen with `COMPOSE_FILE` in `.env` (default: all): README "Choosing services".
 All `healthy`; `make smoke` and `restore-test` green. Host jobs: `docs/host-setup.md` §7; monitoring: README "Monitoring".
 CI installs, breaks, recovers and upgrades the real stack: `tests/stack.sh`. Report for the client: `make report`.
 Host-specific details (provider, versions, resources) are kept outside the repo.
@@ -27,7 +28,8 @@ socket-proxy. Reason: someone who wants only a password manager should not run n
 Done when: `tests/stack.sh` passes with both services and with Vaultwarden alone.
 
 ## Session 6 — first client setup
-- Layout: chassis as a checkout of a tag, everything of the client in `.env` and `docker-compose.override.yml`; the chassis is never forked.
+- Layout: chassis as a checkout of a tag, everything of the client in `.env` and `docker-compose.override.yml` (with `COMPOSE_FILE` it must be
+  in that list, or it is not loaded); the chassis is never forked.
 - External uptime check per client; alerts go to operator and client.
 - Fill in `docs/handover.md` and `docs/compliance.md` for a real case; have a lawyer check the GDPR part once.
 
