@@ -38,7 +38,7 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 
 ## Done means
 - `make verify`, `make lint` and `make test` pass (CI runs `lint` and `test`, plus `compose config` with `.env.example`).
-- Behavior change in `backup.sh` / `host-audit.sh` / `smoke.sh` → add or update a case in `tests/test-<script>.sh`.
+- Behavior change in `backup.sh` / `host-audit.sh` / `smoke.sh` / `health-alert.sh` → add or update a case in `tests/test-<script>.sh`.
 - Docs match the code: when a change makes README, `docs/` or `.env.example` stale, fix them in the same
   commit (grep for the old name/value).
 
