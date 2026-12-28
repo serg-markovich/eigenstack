@@ -7,16 +7,17 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 ## Never
 - Never track `traefik/certs/` (acme.json), `backups/`, `logs/`.
 - Never mount `/var/run/docker.sock` anywhere: Docker API only via socket-proxy (`eigen-docker-proxy` network, `internal: true`).
-- Every service keeps `security_opt: - no-new-privileges:true`.
+- Every service keeps `<<: *hardening` (no capabilities, `no-new-privileges`) and its own network; add single capabilities with `cap_add`.
 - Vaultwarden keeps `SIGNUPS_ALLOWED=false`.
-- Do not run commands that touch the live stack or host (`make up/down/restart/update/backup/offsite/restore/restore-test/recover`,
+- Do not run commands that touch the live stack or host (`make up/down/restart/update/backup/offsite/restore/restore-test/recover/db-backup/vault-admin-on/vault-admin-off`,
   `docker compose up/down`) unless asked.
 
 ## Commands
 - Verify (does not touch running services): `make verify` · `make lint` (shellcheck, pinned in Makefile) · `make test`
 - Lifecycle: `make up` / `make down` / `make restart` / `make logs` / `make status` / `make update`
 - After an update: `make smoke` (read-only, exit 1 on any ❌)
-- Backups: `sudo make backup` · `sudo make restore-test` · `make offsite` / `make restore` · fresh install only: `sudo make recover` (all via `scripts/backup.sh`)
+- New install: `make init DOMAIN=…` · invite Vaultwarden users: `make vault-admin-on` / `make vault-admin-off`
+- Backups: `sudo make backup` · `sudo make db-backup` · `sudo make restore-test` · `make offsite` / `make restore` · fresh install only: `sudo make recover` (all via `scripts/backup.sh`)
 - Test VM (local, no live stack): `tests/vm.sh`, guide `docs/test-vm.md`
 - Host: `sudo make host-audit` (read-only) · `bash scripts/health-alert.sh`
 
@@ -39,7 +40,7 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 
 ## Done means
 - `make verify`, `make lint` and `make test` pass (CI runs `lint` and `test`, plus `compose config` with `.env.example`).
-- Behavior change in `backup.sh` / `host-audit.sh` / `smoke.sh` / `health-alert.sh` → add or update a case in `tests/test-<script>.sh`.
+- Behavior change in `backup.sh` / `host-audit.sh` / `smoke.sh` / `health-alert.sh` / `init.sh` / `vault-admin.sh` → add or update a case in `tests/test-<script>.sh` (`init.sh` and `vault-admin.sh` share `test-init.sh`).
 - Docs match the code: when a change makes README, `docs/` or `.env.example` stale, fix them in the same
   commit (grep for the old name/value).
 

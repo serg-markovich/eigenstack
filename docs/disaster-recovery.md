@@ -2,7 +2,7 @@
 
 The server is gone or cannot be trusted. This brings the stack back on a new Ubuntu 24.04 host from the offsite backup.
 
-- **Data loss (RPO):** up to 24 hours, the backup runs once a day at 03:00.
+- **Data loss (RPO):** up to 1 hour for the databases (hourly copy), up to 24 hours for other files (daily backup at 03:00).
 - **Duration (RTO):** plan for one hour plus the DNS change. Measured in the test VM with a few MB of data and pasted
   commands: about 10 minutes, of which host setup 2, image download 5, `make recover` 3 seconds, start and `make smoke` 1.5.
 
@@ -36,7 +36,7 @@ sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic snapshots'
 sudo make recover SNAPSHOT=<id>
 ```
 
-Take the newest snapshot. After a break-in take the last one from **before** it and never `latest`: whoever had the server can add
+Without a break-in leave `SNAPSHOT` out: it takes the newest daily snapshot and the newest database copy. After a break-in take the last one from **before** it and never `latest`: whoever had the server can add
 snapshots with any date. What `make recover` checks and refuses: README "Recover on a new host".
 
 ## 4. DNS and start

@@ -57,7 +57,7 @@ sudo ufw enable
 
 > **UFW does not protect Docker-published ports.** Docker DNATs published ports through `FORWARD`,
 > bypassing UFW's `INPUT` rules. Rules of this stack: only Traefik publishes ports (80/443);
-> every other service has **no `ports:`** and is reached via the `eigen-web` network. The same reason
+> every other service has **no `ports:`** and is reached through Traefik on its own `eigen-<service>` network. The same reason
 > makes fail2ban ban in `DOCKER-USER` (see [fail2ban.md](fail2ban.md)).
 
 Check: `sudo ufw status verbose`; `docker ps --format '{{.Names}} {{.Ports}}'` → only Traefik shows `0.0.0.0:`.
@@ -89,7 +89,7 @@ sudo systemctl restart fail2ban
 
 `jail.d/sshd.conf` switches Ubuntu's stock `[sshd]` jail from the nftables action (fails on some hosts,
 e.g. OpenVZ) to iptables on `INPUT`. Details, live test and test-ban: [fail2ban.md](fail2ban.md).
-Check: `sudo fail2ban-client status` → `sshd, traefik-dashboard, traefik-vaultwarden`.
+Check: `sudo fail2ban-client status` → `sshd, traefik-n8n, traefik-vaultwarden`.
 
 ## 6. Secrets outside the repo
 
@@ -111,13 +111,14 @@ All jobs need root (they read `/etc/eigenstack/*` and write root-owned `logs/`):
 ```bash
 { sudo crontab -l 2>/dev/null | grep -v eigenstack/scripts/
   echo "0 3 * * *    /bin/bash $PWD/scripts/backup.sh >> $PWD/backups/backup.log 2>&1"
+  echo "30 * * * *   /bin/bash $PWD/scripts/backup.sh db >> $PWD/backups/backup.log 2>&1"
   echo "0 4 1 * *    /bin/bash $PWD/scripts/backup.sh test >> $PWD/backups/backup.log 2>&1"
   echo "*/10 * * * * /bin/bash $PWD/scripts/health-alert.sh >> $PWD/logs/alert.log 2>&1"
 } | sudo crontab -
 ```
 Re-running is safe: old eigenstack lines are replaced, other root jobs are kept.
 
-Check: `sudo crontab -l | grep eigenstack` → three lines; `crontab -l` (user) has no eigenstack jobs.
+Check: `sudo crontab -l | grep eigenstack` → four lines; `crontab -l` (user) has no eigenstack jobs.
 
 ## 8. Log rotation
 

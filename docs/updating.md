@@ -57,3 +57,21 @@ comes before every stateful update, and why majors get their own plan.
 Security updates install daily (unattended-upgrades, [host-setup.md §4](host-setup.md#4-automatic-security-updates)).
 A Docker/containerd package upgrade restarts the daemon — containers come back by themselves (~1 min).
 When asked about a modified `sshd_config`, keep the local version. `sudo make host-audit` reports pending updates and reboots.
+
+## 5. One-time steps after v1.2.0
+
+On the server, after `git pull` and `make update`, from the repo directory:
+
+```bash
+# fail2ban: the dashboard jail is gone, n8n has one
+sudo rm -f /etc/fail2ban/filter.d/traefik-dashboard.conf /etc/fail2ban/jail.d/traefik-dashboard.conf
+sudo cp fail2ban/filter.d/traefik-n8n.conf /etc/fail2ban/filter.d/
+sudo cp fail2ban/jail.d/traefik-n8n.conf /etc/fail2ban/jail.d/
+sudo sed -i "s#/path/to/eigenstack#$PWD#" /etc/fail2ban/jail.d/traefik-n8n.conf
+sudo systemctl restart fail2ban
+docker network rm eigen-web          # no longer used
+make vault-admin-off                 # /admin only while you invite users
+```
+
+Then repeat [host-setup.md §7](host-setup.md#7-scheduled-jobs-root-cron) for the hourly database job and run `sudo make host-audit`.
+`TRAEFIK_DASHBOARD_HOST` and `ACME_EMAIL` in `.env` are no longer used.

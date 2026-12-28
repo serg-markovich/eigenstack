@@ -1,6 +1,7 @@
 # Offsite storage: proposal
 
-**Status: proposal.** The owner has not decided yet. `backup.sh` and the README still describe the current setup.
+**Status:** `backup.sh` supports this with `RESTIC_APPEND_ONLY=1` for any storage that can refuse deletes. The provider below is a
+recommendation and has not been tested with a real account.
 
 ## Requirement
 - Someone who has root on the server, and so its storage key and the restic password, cannot destroy the restore path.
@@ -55,9 +56,10 @@ using old pack files. With 30 days of retention, a key that may delete versions 
 today's snapshot needs. The key must also have no right to delete versions.
 
 ## Rules for append-only
-- **Remove `forget --prune` from the server.** It fails as soon as there is a snapshot to remove.
+- **No `forget --prune` on the server** (`RESTIC_APPEND_ONLY=1`). It fails as soon as there is a snapshot to remove.
 - **Prune with `--keep-within`, not `--keep-daily/weekly/monthly`.** An attacker can add junk snapshots with any date, and the
-  count-based policy then drops the real ones. `--keep-within 180d` keeps both. It protects only inside that window.
+  count-based policy then drops the real ones. `--keep-within 180d` keeps both. It protects only inside that window. The hourly database copies need less: first `restic forget --tag db --keep-within 14d`, then
+  `restic forget --keep-within 180d --prune`.
 - **Look at `restic snapshots` before every prune.** Stop if there are unexpected dates, sizes or counts.
 - **Do not trust `latest` after an incident.** An attacker can create it. Restore a chosen snapshot ID.
 - An interrupted backup may leave a lock. It did not block the next backup, and the server may remove it.
