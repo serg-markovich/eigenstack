@@ -14,28 +14,35 @@ operating it (setup, updates, recovery, support under its own contract), not the
 
 One numbered session = one conversation, in order unless the owner picks another. Procedure: the `/session` skill.
 
-## Session 1 — data safety with a real provider (needs the owner)
-Done in the repo: append-only mode, hourly database copies, `make recover`, test VM, recovery guide, drills with fake data.
-Done when: a drill with the real storage and the real recovery kit passed, and a delete attempt with the server's key failed.
-1. Owner: order the storage. Recommendation: Hetzner Storage Box, `docs/offsite-storage.md`; check its section "Not verified".
-2. Server: new repository, `RESTIC_APPEND_ONLY=1`; keep the old repository until the first restore from the new one passed.
-3. Laptop: key for pruning, weekly `restic copy` and prune.
-4. Owner: recovery kit outside the server (`docs/disaster-recovery.md` §0), in two places.
-5. Drill on the VM with the real kit; write the real duration into the guide.
+## Session 1 — the real stack in CI
+Today CI checks syntax and mocked scripts; whether the containers start and work together is only seen on the VM or the VPS.
+1. One script that starts the real stack with a local test CA (Pebble), creates a user and data, runs `make smoke`, backup, `db`, loss,
+   `recover`, and checks the data. Same script on the VM and in GitHub Actions.
+2. CI runs it for changes to compose, scripts and Traefik, so a Dependabot image PR shows by itself whether the new version works.
+Done when: a deliberately broken image tag and a broken network fail the PR check.
 
-## Session 2 — release
-Tag the current state after it ran on the owner's VPS for a week: `CHANGELOG.md` [Unreleased] → version, `git tag`, GitHub release. Clients and
-self-hosters then install tags, not `main`.
+## Session 2 — n8n ready for real use
+- Task runner as an external container (n8n: internal mode is deprecated), in its own network with n8n only.
+- Delete old executions by default: the database stays small and personal data does not pile up (`docs/compliance.md`).
+- Example workflow: backup and health status as a weekly report.
 
-## Session 3 — first client setup
+## Session 3 — release
+Tag after a week on the owner's VPS: `CHANGELOG.md` [Unreleased] → version, `git tag`, GitHub release. Self-hosters and clients then
+install tags, not `main`.
+
+## Session 4 — services as add-ons
+A service becomes a file of its own (`services/<name>.yml`, switched on in `.env`) instead of a block pasted into `docker-compose.yml`. Backup, smoke
+test and audit already discover services by themselves. The first add-on is the owner's choice, by a concrete need.
+
+## Session 5 — first client setup
 - Layout: chassis as a checkout of a tag, everything of the client in `.env` and `docker-compose.override.yml`; the chassis is never forked.
 - External uptime check per client; alerts go to operator and client.
 - Fill in `docs/handover.md` and `docs/compliance.md` for a real case; have a lawyer check the GDPR part once.
 
-## Next
-- n8n, once it is used: run the task runner as an external container (internal mode is deprecated).
-
 ## Later
+- Offsite storage that refuses deletes — **trigger: before the first real passwords or client data; not needed for development.** The repo supports it
+  (`RESTIC_APPEND_ONLY=1`). Then: order it (recommendation and open checks: `docs/offsite-storage.md`), new repository, prune key and weekly
+  `restic copy` on the laptop, recovery kit in two places, drill on the VM with the real kit.
 - SSO (Authelia) — **trigger: first service without its own auth.** Today it would cover nothing
   (Vaultwarden clients and n8n webhooks must bypass it; n8n has its own users; the dashboard is not public).
 - Beszel for metrics history; agent via socket-proxy `DOCKER_HOST`, never the raw socket.
