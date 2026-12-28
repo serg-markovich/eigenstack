@@ -64,7 +64,7 @@ services:
   # Reverse proxy + automatic TLS (Let's Encrypt)
   # ---------------------------------------------------------------------------
   traefik:
-    image: traefik:v3.8.0
+    image: traefik:v3.8.3
     container_name: eigenstack-traefik
     restart: unless-stopped
     depends_on:
@@ -107,7 +107,7 @@ services:
   # Lightweight (~10MB), DSGVO-friendly
   # ---------------------------------------------------------------------------
   vaultwarden:
-    image: vaultwarden/server:1.37.5
+    image: vaultwarden/server:1.38.0
     container_name: eigenstack-vaultwarden
     restart: unless-stopped
     networks:
@@ -139,7 +139,7 @@ services:
   # user management.
   # ---------------------------------------------------------------------------
   n8n:
-    image: n8nio/n8n:3.6.0
+    image: n8nio/n8n:3.7.6
     container_name: eigenstack-n8n
     restart: unless-stopped
     networks:
