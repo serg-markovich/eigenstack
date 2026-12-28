@@ -3,10 +3,12 @@
 All notable changes to this project are documented in this file.
 
 ## [Unreleased]
+
+## [2.0.0] - 2026-12-28
 The base is now installed, backed up, destroyed, recovered and upgraded with real containers in CI for every change to the stack. New for the
 owner of a server: a report in plain German. New for whoever operates it: one command each for install, checks and recovery.
 
-**Upgrading needs steps by hand on the server:** [docs/updating.md §5](docs/updating.md#5-from-v120), about 30 minutes, with a tested way back to v1.2.0.
+**Upgrading needs steps by hand on the server:** [release notes](https://github.com/serg-markovich/eigenstack/releases/tag/v2.0.0), about 30 minutes, with a tested way back to v1.2.0.
 **If you use n8n workflows, start with step 0 there:** workflows with nodes that n8n 3 dropped (Cron, Function and others) stop without a message in
 the editor, and Python in Code nodes does not run. A new install follows the README.
 

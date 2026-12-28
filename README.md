@@ -11,7 +11,7 @@ and automations on one server of their own.
 
 Technically: one VPS with Docker Compose and Traefik v3. Every claim below was verified on the live server, not just configured.
 
-**Status:** MAINTENANCE — deployed, `v1.2.0`. Services today: Vaultwarden, n8n.
+**Status:** MAINTENANCE — deployed, `v2.0.0`. Services today: Vaultwarden, n8n.
 
 ## What you get
 
@@ -72,9 +72,6 @@ unattended security upgrades · fail2ban (`sshd` + Traefik jails) · secrets in 
 
 Check the host against this baseline any time: `sudo make host-audit` (read-only).
 
-## Roadmap
-- SSO (Authelia) when services without their own auth are added; external uptime check; metrics history (Beszel).
-
 ## Backup
 
 `scripts/backup.sh` (run as root, `sudo make backup`) discovers every named, non-external volume in `docker-compose.yml` together with the services that mount it, stops those services, writes plain `backups/<volume>-<ts>.tar` per volume (no gzip, so restic can deduplicate), verifies each archive, **always** starts the services again (EXIT trap), prunes local archives >7 days, then pushes offsite via restic and pings healthchecks.io once the whole chain succeeded (`/fail` otherwise). A new service with a named volume is backed up automatically; opt a volume out with a label:
@@ -93,8 +90,6 @@ pushes it as a separate snapshot (tag `db`). Nothing stops. `make recover` puts 
 the databases (Vaultwarden attachments, n8n binary data) come only from the daily backup.
 
 Cron (root: 03:00 backup, hourly databases, monthly restore test) — installed with the real repo path by [docs/host-setup.md §7](docs/host-setup.md#7-scheduled-jobs-root-cron).
-
-Restore a volume archive: `tar xf backups/<file>.tar -C <target-dir>` (older archives are `.tar.gz` → `tar xzf`).
 
 ### Offsite (restic → S3-compatible storage)
 
@@ -124,28 +119,7 @@ Retention: 7 daily / 5 weekly / 6 monthly, applied here unless append-only is se
 
 ### Recover on a new host
 
-`make recover` fills a **fresh** install with `.env` and all volumes from an offsite snapshot. The new host may have
-another hostname and repo path. Prepare the host ([docs/host-setup.md](docs/host-setup.md)), clone the repo, do not create
-`.env`, put the same repository and password into `/etc/eigenstack/restic.env`, then:
-
-```bash
-sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic snapshots'   # add -o "$RESTIC_OPTION" if you use it
-sudo make recover SNAPSHOT=<id>   # without SNAPSHOT: latest
-make up && make smoke
-```
-
-The whole way, from a lost server to checked users: [docs/disaster-recovery.md](docs/disaster-recovery.md).
-
-- After a break-in always pass an ID: someone with the server's key can add a newer junk snapshot, and `latest` takes it.
-- With `latest` the newest hourly database copy is used too. With an ID it is not, unless you name one: `sudo DB_SNAPSHOT=<id> make recover SNAPSHOT=<id>`.
-- `.env` and the data are taken as they are in the snapshot. `COMPOSE_*` lines in `.env` can make Compose run another stack:
-  you get a warning, check them before `make up`.
-- It refuses, before changing anything, if `.env` exists, containers of the stack run or a target volume has data.
-  The volumes are checked again right before they are written.
-- Every archive is unpacked and its SQLite databases are checked before the first volume is written. `.env` comes last
-  (mode 600), so no `.env` means the recovery is not complete.
-- If it stops half way, it names the volumes it wrote. Remove those by hand and run it again; it never deletes a volume.
-- It needs free disk space for the whole snapshot (up to 8 days of archives) plus the largest volume unpacked in `restore-test/`.
+`make recover` fills a **fresh** install with `.env` and all volumes from an offsite snapshot: [docs/disaster-recovery.md](docs/disaster-recovery.md).
 
 ## Monitoring (lightweight)
 - **Restore test** (`sudo make restore-test`, monthly root cron): restores the latest snapshot into temporary volumes, starts isolated copies of the services (no Traefik labels, no ports, internal network only; secrets from the restored `.env`), waits for health, runs SQLite `integrity_check` on every database, tears everything down and pings a third healthchecks.io check (`HEALTHCHECKS_RESTORE_URL` in `/etc/eigenstack/restic.env`; period 31 days, grace 2 days). Live services are never stopped.
@@ -236,7 +210,7 @@ ssh -L 8081:127.0.0.1:8081 <admin>@<server>     # then open http://localhost:808
 - Headers live in `traefik/dynamic/headers.yml`; TLS options in `traefik/dynamic/tls.yml`.
 
 ## More Docs
-- `CLAUDE.md` — AI assistant rules; `docs/plan.md` — state and planned work; `docs/decisions.md` — decisions.
+- `CLAUDE.md` — AI assistant rules; `docs/plan.md` — state and roadmap; `docs/decisions.md` — decisions.
 - Host guides: `docs/host-setup.md` (host baseline), `docs/fail2ban.md` (brute-force protection), `docs/dns.md` (records, Cloudflare, TLS), `docs/updating.md` (image updates and rollback), `docs/disaster-recovery.md` (new server from a backup), `docs/test-vm.md` (try it all in a local VM), `docs/users.md` (joining, leaving, 2FA, mail), `docs/handover.md` (accounts, another admin takes over), `docs/compliance.md` (GDPR notes and templates), [SECURITY.md](SECURITY.md) (reporting).
 
 ## License

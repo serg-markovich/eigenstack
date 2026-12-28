@@ -37,7 +37,15 @@ sudo make recover SNAPSHOT=<id>
 ```
 
 Without a break-in leave `SNAPSHOT` out: it takes the newest daily snapshot and the newest database copy. After a break-in take the last one from **before** it and never `latest`: whoever had the server can add
-snapshots with any date. What `make recover` checks and refuses: README "Recover on a new host".
+snapshots with any date.
+
+- With an ID no hourly database copy is used, unless you name one: `sudo DB_SNAPSHOT=<id> make recover SNAPSHOT=<id>`.
+- It refuses, before changing anything, if `.env` exists, containers of the stack run or a target volume has data. It checks every archive and
+  database first and writes `.env` last: no `.env` means the recovery is not complete.
+- If it stops half way, it names the volumes it wrote. Remove those by hand and run it again; it never deletes a volume.
+- `COMPOSE_*` lines in the restored `.env` can make Compose run another stack. You get a warning; check them before `make up`.
+- It needs disk space for the whole snapshot (up to 8 days of archives) plus the largest volume unpacked.
+- `restic.env` with `RESTIC_OPTION`: add `-o "$RESTIC_OPTION"` to the `restic snapshots` call.
 
 ## 4. DNS and start
 

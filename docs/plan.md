@@ -14,19 +14,9 @@ change whoever operates it. Between two ways take the one that is simpler and mo
 - The owner's VPS is staging: updates are tested there, others install a tagged release.
 - Every session must stay usable for a single self-hoster too.
 
-Order: release → n8n → services as add-ons → first client.
+Order: n8n → services as add-ons → first client.
 
 One numbered session = one conversation, in order unless the owner picks another. Procedure: the `/session` skill.
-
-## Session 3 — release v2.0.0
-Not before 2027-01-04 (a week on the owner's VPS since 2026-12-28). Why 2.0.0 and not 1.3.0: the upgrade needs steps by hand on the server and the
-public dashboard address is gone. The upgrade from v1.2.0 with data and a workflow, and the way back, are
-tested on the VM by the written steps (`docs/updating.md` §5) and in CI (`tests/stack.sh upgrade`).
-1. VPS: `make smoke` and `sudo make host-audit` without ❌, the nightly backups of the week are there, `sudo make -s report` reads right,
-   `docker compose logs n8n | grep 'cannot run on this instance'` prints nothing.
-2. `CHANGELOG.md`: `[Unreleased]` → `[2.0.0] - <date>`. README "Status": `v2.0.0`. `docs/host-setup.md` §1: clone with `--branch v2.0.0`.
-3. `git tag -a v2.0.0`, GitHub release. Text: the CHANGELOG section, its first two paragraphs are the summary.
-Self-hosters and clients then install tags, not `main`, and `tests/stack.sh upgrade` starts from the new tag by itself.
 
 ## Session 4 — n8n ready for real use
 - Task runner as an external container (n8n: internal mode is deprecated), same version as n8n, in a network with n8n only, `*hardening`, no
