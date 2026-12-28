@@ -183,7 +183,7 @@ betrieb() {
     expected="$(pick services | grep -c .)"
     if [ "$expected" -eq 0 ] || ! running="$(docker compose ps --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null)"; then na "Ob alle Dienste laufen."
     else
-        running="$(grep -cE ' running healthy$' <<<"$running")"
+        running="$(grep -cE ' running (healthy)?$' <<<"$running")"
         if [ "$running" -eq "$expected" ]; then ok "Alle $expected Dienste laufen."
         else act "Nur $running von $expected Diensten laufen fehlerfrei."; fi
     fi
