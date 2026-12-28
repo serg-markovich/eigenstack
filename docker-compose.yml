@@ -108,7 +108,7 @@ services:
   # Lightweight (~10MB), DSGVO-friendly
   # ---------------------------------------------------------------------------
   vaultwarden:
-    image: vaultwarden/server:1.37.5
+    image: vaultwarden/server:1.38.0
     container_name: eigenstack-vaultwarden
     restart: unless-stopped
     networks:
