@@ -167,6 +167,8 @@ case_operation() {
     expect "own files named, those of the repo not" says 'Ergänzungen \(compose.app.yml, docker-compose.override.yml\)'
     expect "log text not quoted" has_not "$T/out" 'host-4711'
     echo "$(ago '2 hours') all checks OK" >"$R/logs/alert.log"; report
+    printf '%s\n' "n8n running healthy" "socket-proxy running " >"$T/ps"; report
+    expect "no healthcheck: running is enough" says '✅ in Ordnung: Alle 2 Dienste laufen'
     expect "monitoring stopped" says '❗ handeln: Die automatische Überwachung lief zuletzt'
 }
 

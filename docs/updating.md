@@ -12,6 +12,7 @@ make update && make smoke
 ```
 
 From v1.2.0 there are steps by hand and a tested way back: [release notes of v2.0.0](https://github.com/serg-markovich/eigenstack/releases/tag/v2.0.0).
+A new version of a product of your own: [own-product.md §3](own-product.md#3-release-a-new-version).
 Sections 1 and 2 are for whoever maintains this repo or a fork.
 
 ## 1. Which kind of PR?
@@ -48,10 +49,11 @@ make smoke                    # exit 0 = all ✅ (details below)
 ```
 
 `make smoke` (`scripts/smoke.sh`, no sudo, read-only) checks:
-- every service runs the image tag from the compose files, is `healthy` (waits up to 120 s for first healthchecks), has 0 restarts;
+- every service runs the image tag from the compose files, is `healthy` (waits up to 120 s for first healthchecks), has 0 restarts. One without a
+  healthcheck gets ⚠️ if it runs;
 - no error/panic/fatal lines in the logs of the last `SINCE` (default `30m`, e.g. `make smoke SINCE=2h`);
-- every Traefik host: HTTPS answers (not 5xx/404), valid certificate ≥ 14 days, HTTP → HTTPS redirect;
-- Traefik access log: no 5xx since Traefik started, JSON key order still matches the fail2ban filters.
+- every Traefik host: HTTPS answers (not 5xx/404) on `/`, or on the path in the label `eigenstack.smoke-path` of the service; valid certificate ≥ 14 days, HTTP → HTTPS redirect;
+- Traefik access log: no 5xx in the last `SINCE`, JSON key order still matches the fail2ban filters.
 
 Stateful services also need one real action: log in to Vaultwarden (or sync a client), open the n8n UI, run a workflow with a Code node.
 

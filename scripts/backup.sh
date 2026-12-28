@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Backups: compose volumes -> backups/*.tar -> restic offsite storage, plus restore tests and recovery.
 #
-#   backup.sh [run]   stop volume owners, archive every volume, restart, prune, offsite, ping
+#   backup.sh [run]   archive every volume, prune, offsite, ping. The services that use a volume are stopped meanwhile;
+#                     a PostgreSQL server keeps running
 #   backup.sh db      copy the SQLite and PostgreSQL databases of the RUNNING services and push them offsite (hourly
 #                     cron): nothing is stopped; `recover` puts the newest copy on top of the daily archive
 #   backup.sh offsite push backups/ (with a copy of the compose files) + .env to restic and apply retention
@@ -101,18 +102,12 @@ cmd_run() {
     cd "$ROOT"
     lock
 
-    local -a keys=() vols=()
+    local -a keys=() vols=() vol_owners=()
     local key vol owners
     while read -r key vol owners; do
-        keys+=("$key"); vols+=("$vol")
-        [ "$owners" = "-" ] && continue
-        local s
-        for s in ${owners//,/ }; do
-            [[ " ${SERVICES[*]:-} " == *" $s "* ]] || SERVICES+=("$s")
-        done
+        keys+=("$key"); vols+=("$vol"); vol_owners+=("$owners")
     done < <(docker compose config --format json | discover)
     [ "${#keys[@]}" -gt 0 ] || die "no named volumes found in the compose files"
-    log "volumes: ${keys[*]}; services stopped meanwhile: ${SERVICES[*]:-none}"
 
     # Always bring services back; report failure to healthchecks.
     on_exit() {
@@ -128,8 +123,26 @@ cmd_run() {
     }
     trap on_exit EXIT
 
-    local ts i out
+    local ts i s out dir online=" "
     ts=$(date +%Y%m%d-%H%M%S)
+
+    # databases first: a file that is newer than its row does no harm, a row without its file does
+    for i in "${!keys[@]}"; do
+        owners="${vol_owners[$i]}"
+        [ "$owners" != "-" ] || continue
+        dir=$(docker volume inspect -f '{{.Mountpoint}}' "${vols[$i]}" 2>/dev/null || true)   # not there before the first start
+        if [ -n "$dir" ] && has_postgres "$dir"; then
+            out="$BACKUP_DIR/${keys[$i]}-${ts}.tar"
+            log "archiving volume ${vols[$i]} -> $(basename "$out"), PostgreSQL keeps running"
+            if archive_postgres "$owners" "$dir" "$out"; then online+="$i "; continue; fi
+            rm -f "$out"
+            log "WARN: not possible while it runs, so it is stopped"
+        fi
+        for s in ${owners//,/ }; do
+            [[ " ${SERVICES[*]:-} " == *" $s "* ]] || SERVICES+=("$s")
+        done
+    done
+    log "volumes: ${keys[*]}; services stopped meanwhile: ${SERVICES[*]:-none}"
 
     if [ "${#SERVICES[@]}" -gt 0 ]; then
         log "stopping ${SERVICES[*]}"
@@ -138,9 +151,11 @@ cmd_run() {
 
     for i in "${!keys[@]}"; do
         out="$BACKUP_DIR/${keys[$i]}-${ts}.tar"
-        log "archiving volume ${vols[$i]} -> $(basename "$out")"
-        docker run --rm -v "${vols[$i]}":/data:ro -v "$BACKUP_DIR":/backups alpine:3 \
-            tar cf "/backups/$(basename "$out")" -C /data .
+        if [[ "$online" != *" $i "* ]]; then
+            log "archiving volume ${vols[$i]} -> $(basename "$out")"
+            docker run --rm -v "${vols[$i]}":/data:ro -v "$BACKUP_DIR":/backups alpine:3 \
+                tar cf "/backups/$(basename "$out")" -C /data .
+        fi
         # sanity: readable archive with content
         [ -s "$out" ] || die "$out is empty"
         tar tf "$out" >/dev/null || die "$out is not a valid tar"
@@ -272,6 +287,32 @@ copy_postgres() {
         n=$((n + 1))
     done <<<"$list"
     echo "$n"
+}
+
+# archive_postgres <svc1,svc2> <volume directory> <archive>: the same archive as of a stopped server, made by the running one.
+# pg_basebackup adds the write-ahead log, with which the server makes its files consistent at the next start. It does not check
+# the checksums: a damaged table must not cost the backup of everything else, the hourly copy and the restore test report it.
+archive_postgres() {
+    local svc control
+    control=$(find "$2" -path '*/global/pg_control')
+    [ "$(wc -l <<<"$control")" -eq 1 ] || { log "more than one PostgreSQL data directory in $2"; return 1; }
+    svc=$(find_postgres "$1") || return
+    pg "$svc" 'pg_basebackup -D - -Ft -X fetch -c fast --no-verify-checksums' </dev/null | python3 -I -c '
+import os, sys, tarfile
+volume, data, out = sys.argv[1:]
+rel = os.path.relpath(data, volume)
+inside = "./" if rel == "." else "./" + rel + "/"
+def numeric(m):   # names of users mean other numbers in the container that unpacks it
+    m.uname = m.gname = ""
+    return m
+with tarfile.open(out, "w", format=tarfile.GNU_FORMAT) as new:
+    new.add(volume, ".", filter=lambda m: None if m.name.startswith(inside) else numeric(m))
+    with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as base:
+        for m in base:
+            content = base.extractfile(m) if m.isreg() else None
+            m.name = inside + os.path.normpath(m.name)
+            new.addfile(numeric(m), content)
+' "$2" "${control%/global/pg_control}" "$3"
 }
 
 DB_WORK=""

@@ -32,6 +32,7 @@ case "$args" in
   # PostgreSQL tools in a container; only "db" is a server
   *" exec -T db "*pg_isready*) exit "${PG_DOWN:-0}" ;;
   *" exec -T "*pg_isready*) exit 1 ;;
+  *" exec "*pg_basebackup*) [ -z "${PG_NO_COPY:-}" ] || exit 1; cat "$T/base.tar" ;;
   *" exec "*--globals-only*) echo "CREATE ROLE app;" ;;
   *" exec "*datname*) printf "%s\n" "5 postgres" "16384 my app" ;;
   *" exec "*"pg_dump -Fc"*) [ "${!#}" != "${PG_BAD:-}" ] || exit 1; echo "dump of ${!#}" ;;
@@ -184,6 +185,38 @@ case_run_ok() {
     expect "non-archive kept" test -e "$R/backups/backup.log"
     expect "success ping" has "$CALLS" '^curl .* https://hc.test/backup$'
     expect "no fail ping" has_not "$CALLS" '/fail'
+}
+
+# the volume of a running server: its data directory in 18/docker, and a file next to it
+live_postgres() {
+    with_postgres
+    local vol="$T/live/eigenstack_pg-data"
+    mkdir -p "$vol/18/docker/global" "$T/base/global"
+    echo half-written >"$vol/18/docker/global/pg_control"; echo note >"$vol/note"
+    echo consistent >"$T/base/global/pg_control"; echo label >"$T/base/backup_label"
+    tar cf "$T/base.tar" --owner=postgres:70 --group=postgres:70 -C "$T/base" backup_label global
+}
+
+case_run_postgres() {
+    setup; live_postgres
+    local rc=0 f; bash "$R/scripts/backup.sh" >"$T/out" 2>&1 || rc=$?
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "server not stopped, the others are" has "$CALLS" '^docker compose stop n8n vaultwarden$'
+    expect "copied before the others stop" before "$CALLS" 'pg_basebackup' 'compose stop'
+    f="$(echo "$R"/backups/pg-data-*.tar)"
+    expect "content of the server, not of the disk" [ "$(tar xOf "$f" ./18/docker/global/pg_control)" = consistent ]
+    expect "each file once" [ "$(tar tf "$f" | sort | tr '\n' ' ')" = "./ ./18/ ./18/docker/ ./18/docker/backup_label ./18/docker/global/ ./18/docker/global/pg_control ./note " ]
+    expect "owner as a number" [ "$(tar tvf "$f" ./18/docker/backup_label | cut -d' ' -f2)" = 70/70 ]
+}
+
+case_run_postgres_stopped() {
+    setup; live_postgres
+    local rc=0; PG_NO_COPY=1 bash "$R/scripts/backup.sh" >"$T/out" 2>&1 || rc=$?
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "says so" has "$T/out" 'WARN: not possible while it runs'
+    expect "stopped with the others" has "$CALLS" '^docker compose stop n8n backup db vaultwarden$'
+    expect "archived from the disk" has "$CALLS" 'docker run .* -v eigenstack_pg-data:/data:ro'
+    expect "started again" has "$CALLS" '^docker compose start n8n backup db vaultwarden$'
 }
 
 case_run_archive_fails() {
@@ -676,6 +709,8 @@ case_bad_arg() {
 }
 
 run_case "run: stop → archive → start → upload → ping" case_run_ok
+run_case "run: PostgreSQL keeps running" case_run_postgres
+run_case "run: PostgreSQL that cannot be copied online is stopped" case_run_postgres_stopped
 run_case "run: compose files are in the backup" case_run_compose_files
 run_case "run: archive fails → services restarted, /fail" case_run_archive_fails
 run_case "run: restic fails → /fail, no success ping" case_run_restic_fails

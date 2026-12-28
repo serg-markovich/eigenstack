@@ -30,5 +30,10 @@ Decisions of this repo with their reasons. Do not reverse one without asking the
   storage, restore path and settings in every database) and instead of a file copy, which is not consistent while the server runs.
 - 2026-12-28: The backup holds all compose files of the main folder and `recover` adds only the missing ones. Instead of asking git which files are
   one's own: a file committed only on the server would then be lost, and an install without git could not tell.
+- 2026-12-28: The daily backup copies a running PostgreSQL with `pg_basebackup` into the same archive as before; if that is not possible, it stops the
+  server. Instead of `pg_dump`, which would need another way to restore: today recovery and restore test unpack one kind of archive. Services with
+  files are still stopped, because their files must not change while they are archived.
+- 2026-12-28: `make release` replaces the container and goes back by itself; a few seconds without an answer are accepted. Instead of two versions side
+  by side, which needs a second set of containers and database migrations that suit both at once.
 - Script tests are plain bash with mocks on `PATH`, run only in an isolated throw-away container (`make test`),
   so a forgotten mock can never reach the live stack or host.

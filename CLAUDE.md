@@ -9,13 +9,14 @@ Infra only: YAML, Makefile, shell scripts. Technology only: nothing about client
 - Never mount `/var/run/docker.sock` anywhere: Docker API only via socket-proxy (`eigen-docker-proxy` network, `internal: true`).
 - Every service keeps `<<: *hardening` (no capabilities, `no-new-privileges`) and its own network; add single capabilities with `cap_add`.
 - Vaultwarden keeps `SIGNUPS_ALLOWED=false`.
-- Do not run commands that touch the live stack or host (`make up/down/restart/update/backup/offsite/restore/restore-test/recover/db-backup/vault-admin-on/vault-admin-off`,
+- Do not run commands that touch the live stack or host (`make up/down/restart/update/release/backup/offsite/restore/restore-test/recover/db-backup/vault-admin-on/vault-admin-off`,
   `docker compose up/down`) unless asked.
 
 ## Commands
 - Verify (does not touch running services): `make verify` · `make lint` (shellcheck, pinned in Makefile) · `make test`
 - Lifecycle: `make up` / `make down` / `make restart` / `make logs` / `make status` / `make update`
 - After an update: `make smoke` (read-only, exit 1 on any ❌)
+- Release of an own product: `make release NAME=… VERSION=…` (live stack; `docs/own-product.md`)
 - New install: `make init DOMAIN=…` · invite Vaultwarden users: `make vault-admin-on` / `make vault-admin-off`
 - Backups: `sudo make backup` · `sudo make db-backup` · `sudo make restore-test` · `make offsite` / `make restore` · fresh install only: `sudo make recover` (all via `scripts/backup.sh`)
 - Test VM (local, no live stack): `tests/vm.sh`, guide `docs/test-vm.md`
@@ -44,7 +45,7 @@ Infra only: YAML, Makefile, shell scripts. Technology only: nothing about client
 ## Done means
 - `make verify`, `make lint` and `make test` pass (CI runs `lint` and `test`, plus `compose config` with `.env.example`).
 - Change to compose, `.env.example`, scripts or Traefik → `tests/stack.sh` passes, all modes (CI: workflow "Real stack").
-- Behavior change in `backup.sh` / `host-audit.sh` / `smoke.sh` / `health-alert.sh` / `report.sh` / `init.sh` / `vault-admin.sh` → add or update a case in `tests/test-<script>.sh` (`init.sh` and `vault-admin.sh` share `test-init.sh`).
+- Behavior change in `backup.sh` / `host-audit.sh` / `smoke.sh` / `release.sh` / `health-alert.sh` / `report.sh` / `init.sh` / `vault-admin.sh` → add or update a case in `tests/test-<script>.sh` (`init.sh` and `vault-admin.sh` share `test-init.sh`).
 - Docs match the code: when a change makes README, `docs/` or `.env.example` stale, fix them in the same
   commit (grep for the old name/value).
 
