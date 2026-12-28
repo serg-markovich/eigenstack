@@ -32,13 +32,19 @@ guard() {
     found="$(docker ps -aq --filter label=com.docker.compose.project=eigenstack; docker ps -aq --filter name=eigenstack-
              docker volume ls -q --filter name=eigenstack_)"
     [ -z "$found" ] || die "refusing: containers or volumes of eigenstack exist here"
+    found="$(listeners)"
+    [ -z "$found" ] || die "ports 80/443 are taken: $found"
 }
+
+# who uses ports 80/443 on this machine, connections included
+listeners() { sudo ss -Htanp '( sport = :80 or sport = :443 )'; }
 
 finish() {
     local rc=$?
     set +e
     if [ "$rc" -ne 0 ] && [ -f "$WORK/stack/.env" ]; then
         echo; echo "=== state at the failure"
+        echo "ports 80/443:"; listeners
         docker compose ps -a
         docker compose logs --tail 15 traefik vaultwarden n8n 2>&1 | cut -c1-250
     fi
