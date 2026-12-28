@@ -21,7 +21,7 @@ Sections 1 and 2 are for whoever maintains this repo or a fork.
 | GitHub Actions bump | Actions are pinned by commit SHA (`# vX.Y.Z` comment); Dependabot updates both. CI green → merge. Nothing happens on the VPS. |
 | Image patch/minor (Traefik) | Release notes → CI green → test the branch on the VPS (section 2) → merge. |
 | socket-proxy digest bump | Upstream publishes only rolling tags (`3.4` = weekly rebuild on haproxy 3.4); we pin `3.4@sha256:…`, so the PR changes only the digest. Check the upstream commits since the last bump → CI green → test on the VPS (section 2) → merge. A move to a new haproxy line (e.g. `3.6`) is done by hand. |
-| Stateful image (Vaultwarden, n8n) | Same, plus `sudo make restore-test` on the branch **before** updating (section 2, step 2). |
+| Stateful image (Vaultwarden, n8n) | Same, plus `sudo make restore-test` on the branch **before** updating (section 2, step 2). n8n and its runner always have the same version: one PR bumps both. |
 | Tool images in `Makefile` (`SHELLCHECK_IMAGE`, `TEST_IMAGE`) | Dependabot does not see them. When you handle the monthly Actions PR, check for a new shellcheck release; `TEST_IMAGE` only when tests need it (it runs offline). Bump tag + digest together (`docker buildx imagetools inspect <image:tag>`), branch → `make lint` / `make test` → PR. Never touches the VPS. |
 | Major version (e.g. n8n 1.x → 3.x) | Own plan: backup, release notes, step through each major, one service at a time. Dependabot ignores n8n majors (`.github/dependabot.yml`); they are done by hand. |
 
@@ -53,7 +53,7 @@ make smoke                    # exit 0 = all ✅ (details below)
 - every Traefik host: HTTPS answers (not 5xx/404), valid certificate ≥ 14 days, HTTP → HTTPS redirect;
 - Traefik access log: no 5xx since Traefik started, JSON key order still matches the fail2ban filters.
 
-Stateful services also need one real action: log in to Vaultwarden (or sync a client), open the n8n UI.
+Stateful services also need one real action: log in to Vaultwarden (or sync a client), open the n8n UI, run a workflow with a Code node.
 
 - **OK:** merge the PR on GitHub, then `git checkout main && git pull` on the VPS (do not stay on the PR branch).
 - **Broken:** `git checkout main && make update` returns the old tag.
@@ -81,3 +81,16 @@ make up && make smoke
 Security updates install daily (unattended-upgrades, [host-setup.md §4](host-setup.md#4-automatic-security-updates)).
 A Docker/containerd package upgrade restarts the daemon — containers come back by themselves (~1 min).
 When asked about a modified `sshd_config`, keep the local version. `sudo make host-audit` reports pending updates and reboots.
+
+## 5. The n8n runner
+
+The code of n8n Code nodes runs in the container `n8n-runner`. n8n and the runner share a secret, `N8N_RUNNERS_AUTH_TOKEN`. A server from v2.0.0 has
+none in `.env`; `make update` adds it and says so. The normal update is enough.
+
+- **`n8n-runner` is not healthy:** n8n does not accept its token, usually because the stack was started with `docker compose up -d` instead of
+  `make`. Run `make update`. Without a token n8n keeps working and runs JavaScript itself; Python fails.
+- **The runner is stopped:** workflows with a Code node fail after one minute, all others run. `health-alert.sh` reports it.
+- **Back to v2.0.0:** `docker compose down && git checkout v2.0.0 && make up`. The data stays, n8n has the same version.
+- Old Python code from n8n 1.x (`_input`, dot access, imports) must be rewritten for
+  [native Python](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.code).
+- Finished executions are deleted after `EXECUTIONS_DATA_MAX_AGE` hours (`.env`, default 336 = 14 days). After a change: `make up`.

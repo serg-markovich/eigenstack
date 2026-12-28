@@ -1,7 +1,7 @@
 # eigenstack — plan
 
 ## Now
-MAINTENANCE. Stack: Traefik v3.8.3, socket-proxy `3.4` (digest-pinned), Vaultwarden 1.38.0, n8n 3.7.6.
+MAINTENANCE. Stack: Traefik v3.8.3, socket-proxy `3.4` (digest-pinned), Vaultwarden 1.38.0, n8n 3.7.6 with its runner.
 All `healthy`; `make smoke` and `restore-test` green. Host jobs: `docs/host-setup.md` §7; monitoring: README "Monitoring".
 CI installs, breaks, recovers and upgrades the real stack: `tests/stack.sh`. Report for the client: `make report`.
 Host-specific details (provider, versions, resources) are kept outside the repo.
@@ -14,18 +14,12 @@ change whoever operates it. Between two ways take the one that is simpler and mo
 - The owner's VPS is staging: updates are tested there, others install a tagged release.
 - Every session must stay usable for a single self-hoster too.
 
-Order: n8n → services as add-ons → first client.
+Order: services as add-ons → first client.
 
 One numbered session = one conversation, in order unless the owner picks another. Procedure: the `/session` skill.
 
-## Session 4 — n8n ready for real use
-- Task runner as an external container (n8n: internal mode is deprecated), same version as n8n, in a network with n8n only, `*hardening`, no
-  secrets except the runner token (`make init` creates it). Dependabot must bump both images together.
-- Delete old executions by default, 14 days, adjustable in `.env`; note it in `docs/compliance.md`.
-- Test in `tests/stack.sh`: a workflow with a Code node runs in the runner and cannot read the environment of n8n.
-
 ## Session 5 — services as add-ons
-One file per service (`services/vaultwarden.yml`, `services/n8n.yml`), chosen in `.env` through `COMPOSE_FILE`; `docker-compose.yml` keeps Traefik and
+One file per service (`services/vaultwarden.yml`, `services/n8n.yml` with its runner), chosen in `.env` through `COMPOSE_FILE`; `docker-compose.yml` keeps Traefik and
 socket-proxy. Reason: someone who wants only a password manager should not run n8n. A service file brings its network and adds it to Traefik itself.
 - Without a choice in `.env` everything runs as today: an existing server changes nothing at `git pull`.
 - Backup, restore test, `recover` (it warns about `COMPOSE_*` in `.env` today), smoke, health alert, audit and Dependabot must follow the choice.

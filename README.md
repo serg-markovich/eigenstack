@@ -20,7 +20,7 @@ Technically: one VPS with Docker Compose and Traefik v3. Every claim below was v
 | TLS & headers | Let's Encrypt per host, HTTP→HTTPS, TLS ≥ 1.2, `sniStrict`, HSTS + nosniff + referrer policy | `curl -sI` on every host |
 | Admin surface | Traefik dashboard only through an SSH tunnel, Vaultwarden `/admin` off by default | `make host-audit`, `curl` from outside |
 | Docker API | Only via read-only socket-proxy on an `internal` network; the socket is never mounted elsewhere | compose config |
-| Containers | One network per service (a compromised one cannot reach the others), all capabilities dropped, `no-new-privileges`, read-only root filesystem except n8n, memory and process limits, healthchecks, pinned images + Dependabot | `make smoke` after every update |
+| Containers | One network per service (a compromised one cannot reach the others), all capabilities dropped, `no-new-privileges`, read-only root filesystem except n8n, code from n8n workflows in a container without secrets of n8n, memory and process limits, healthchecks, pinned images + Dependabot | `make smoke` after every update |
 | Brute force | fail2ban bans Vaultwarden and n8n login abuse in `DOCKER-USER` (UFW/`INPUT` can't see Docker ports) | live test from a phone: banned IP can't connect |
 | Backups | Nightly volume archives, always restarts services, archives verified, restic → offsite storage (encrypted, 7d/5w/6m); hourly online copies of the databases | `make restore-test` (monthly, automated) |
 | Alerting | Telegram on state change + healthchecks.io heartbeat (alerts when the host or cron is dead) | stopped n8n → alert → "resolved" |
@@ -33,6 +33,7 @@ flowchart LR
   inet([Internet]) -->|80/443| traefik[Traefik<br/>TLS · headers · access log]
   traefik --> vw[Vaultwarden]
   traefik --> n8n[n8n]
+  n8n <--> runner[n8n-runner<br/>Code nodes, no internet]
   traefik -. read-only API .-> proxy[socket-proxy] -.-> sock[(docker.sock)]
   f2b[fail2ban] -. reads access log, bans in DOCKER-USER .-> traefik
   vw --> vols[(volumes)]
@@ -198,6 +199,8 @@ Removing: delete the block, its volume declaration (if unused) and the `<NAME>_H
 ## Security Notes
 - Vaultwarden `SIGNUPS_ALLOWED=false`; `/admin` is off unless you switch it on (`make vault-admin-on`, random password, argon2 hash in `.env`).
 - n8n is behind its own user management + fail2ban on its login (webhooks are public by design).
+- JavaScript and Python of n8n Code nodes run in `n8n-runner`, without access to the credentials, the database and the environment of n8n.
+  Imports are limited to what its image allows (`crypto`, `moment`; none in Python).
 
 ### Traefik dashboard
 

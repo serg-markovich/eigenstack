@@ -10,7 +10,8 @@ Anything in `<…>` is yours to fill in.
 | IP addresses, requested paths | Traefik access log, `logs/traefik/` | after 14 days (logrotate) |
 | Container logs | Docker, on the server | by size: 3 × 10 MB per container |
 | Names, mail addresses, password vaults | Vaultwarden volume | when the account is deleted; vault contents are encrypted by the client |
-| Whatever the workflows process, execution history | n8n volume | `<set in n8n; name the workflows>` |
+| Execution history of n8n, with the data the workflows processed | n8n volume | 14 days after the run (`EXECUTIONS_DATA_MAX_AGE` in `.env`, in hours); at the latest beyond 10,000 runs. Runs with a tag or rating stay |
+| What workflows store elsewhere, n8n accounts and credentials | n8n volume, other services | `<name the workflows and when you delete>` |
 | All of the volumes and `.env` | `backups/` on the server | after 7 days |
 | Same, encrypted with restic | offsite storage | up to 6 months, or your prune window with append-only storage |
 
@@ -23,7 +24,7 @@ deletions made since the backup.
 |---|---|
 | Access to the server | SSH keys only, no root login, fail2ban, firewall; admin list checked with `make host-audit` |
 | Access to applications | own account per person, closed sign-up, two-step login `<required / recommended>`, login attempts limited |
-| Separation | one container and one network per service, no Linux capabilities beyond the listed ones |
+| Separation | one container and one network per service, no Linux capabilities beyond the listed ones; code from n8n workflows in a container of its own |
 | Transport | HTTPS only, TLS 1.2 or newer, HSTS |
 | Encryption at rest | offsite backups (restic), vault contents (client side). The disk of the VPS: `<ask the provider>` |
 | Availability | hourly database copies, daily backup, monthly automatic restore test, alerts |

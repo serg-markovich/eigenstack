@@ -196,10 +196,23 @@ cmd_full() {
     quiet make vault-admin-off
     admin_page_off
 
+    step "n8n runner"
+    before="$(docker compose config --format json | python3 -c 'import json, sys
+print(*{s["image"].split(":")[1].split("-")[0] for s in json.load(sys.stdin)["services"].values() if s["image"].startswith("n8nio/")})')"
+    [[ "$before" != *" "* ]] || die "n8n and its runner have different versions: $before"
+    [ "$(docker network inspect -f '{{.Internal}} {{range .Containers}}{{.Name}} {{end}}' eigen-n8n-runner | tr ' ' '\n' | sort | xargs)" \
+        = "eigenstack-n8n eigenstack-n8n-runner true" ] || die "eigen-n8n-runner is not a network of n8n and its runner only"
+    ! grep -qF "$(sed -n 's/^N8N_ENCRYPTION_KEY=//p' .env)" <<<"$(docker inspect -f '{{.Config.Env}}' eigenstack-n8n-runner)" \
+        || die "the runner container has the encryption key"
+    python3 "$CLIENT" workflow
+    python3 "$CLIENT" run
+    python3 "$CLIENT" runner "$(sed -n 's/^N8N_ENCRYPTION_KEY=//p' .env)"
+
     step "backup, append-only: nothing in the repository may disappear"
     new_repo RESTIC_APPEND_ONLY=1
     python3 "$CLIENT" add 1
     quiet as_root make backup; log_like_cron
+    python3 "$CLIENT" run              # the backup stopped n8n: the runner must find it again
     sudo find "$WORK/repo" -type f ! -path '*/locks/*' | sort >"$WORK/before"
     python3 "$CLIENT" add 2            # only in the hourly database copy
     quiet as_root make db-backup; log_like_cron
@@ -232,6 +245,7 @@ cmd_full() {
     python3 "$CLIENT" check 2
     n8n_secret_readable stack-secret-1; n8n_secret_readable stack-secret-2
     ok "n8n decrypts both credentials"
+    python3 "$CLIENT" run
     admin_page_off
 
     step "without append-only old snapshots are deleted"
@@ -276,6 +290,8 @@ ENV
     step "upgrade to this tree"
     remove_tree "$old"
     use_this_tree; point_to_test_ca
+    # docs/updating.md §2: the new images on a copy of the data, before the update. v1.2.0 named its archives differently
+    [ "$old" = v1.2.0 ] || quiet as_root make restore-test
     quiet make update
     quiet make vault-admin-off
     # the config is mounted as a file: a container that Compose did not recreate still has the old one
