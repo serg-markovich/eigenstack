@@ -1,0 +1,258 @@
+#!/usr/bin/env bash
+# The real stack, started for real, with a local certificate authority (Pebble) instead of Let's Encrypt.
+# It takes ports 80/443, writes to /etc/hosts and DELETES the containers and volumes of the stack: only for a throw-away
+# machine (test VM: docs/test-vm.md, or a CI runner). It refuses without EIGEN_STACK_TEST=1 or where a stack is installed.
+# Usage: EIGEN_STACK_TEST=1 tests/stack.sh [full | upgrade [git-ref]]
+#   full     new install, users, backup, restore test, loss of everything, recovery (default)
+#   upgrade  start an older version (default: the newest tag) with data, switch to this tree, check the data
+# KEEP=1 leaves the stack and its folder for a look afterwards.
+# Needs: docker, python3, openssl, curl, sudo; restic and htpasswd for `full`; git with tags for `upgrade`.
+set -euo pipefail
+
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+CLIENT="$SRC/tests/stack-client.py"
+PEBBLE=ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
+DOMAIN=eigen.test
+HOSTS_LINE="127.0.0.1 vault.$DOMAIN n8n.$DOMAIN # eigenstack-test"
+WORK=""
+
+die()  { echo "❌ $*" >&2; exit 1; }
+ok()   { echo "✅ $*"; }
+step() { echo; echo "=== [${SECONDS}s] $*"; }
+# quiet <command...>: the output matters only when the command fails
+quiet() { "$@" >"$WORK/out" 2>&1 || { tail -40 "$WORK/out"; die "failed: $*"; }; }
+status() { curl -s -o /dev/null -m 10 -w '%{http_code}' "$@" || true; }
+
+guard() {
+    [ "${EIGEN_STACK_TEST:-}" = 1 ] || die "this deletes the stack of the machine it runs on; throw-away machines only: EIGEN_STACK_TEST=1 $0"
+    local found
+    for found in "$SRC/.env" "$SRC/docker-compose.override.yml" /etc/eigenstack; do
+        [ ! -e "$found" ] || die "refusing: $found exists, this looks like a real server"
+    done
+    found="$(docker ps -aq --filter label=com.docker.compose.project=eigenstack; docker ps -aq --filter name=eigenstack-
+             docker volume ls -q --filter name=eigenstack_)"
+    [ -z "$found" ] || die "refusing: containers or volumes of eigenstack exist here"
+}
+
+finish() {
+    local rc=$?
+    set +e
+    if [ "$rc" -ne 0 ] && [ -f "$WORK/stack/.env" ]; then
+        echo; echo "=== state at the failure"
+        docker compose ps -a
+        docker compose logs --tail 15 traefik vaultwarden n8n 2>&1 | cut -c1-250
+    fi
+    if [ "${KEEP:-}" = 1 ]; then
+        echo "kept: $WORK/stack (SSL_CERT_FILE=$WORK/ca.pem)"
+    else
+        [ ! -f "$WORK/stack/docker-compose.yml" ] || docker compose down -v --remove-orphans >/dev/null 2>&1
+        sudo sed -i '/# eigenstack-test$/d' /etc/hosts 2>/dev/null || true   # not possible where /etc/hosts is a mount
+        sudo rm -rf "$WORK"
+    fi
+    # shellcheck disable=SC2015  # echo does not fail
+    [ "$rc" -eq 0 ] && echo "✅ passed in ${SECONDS}s" || echo "❌ failed after ${SECONDS}s"
+}
+
+# The stack runs from a copy, so nothing is written into the repo. Uncommitted changes of tracked files are included.
+use_this_tree() { (cd "$SRC" && git ls-files -z | tar -c --null -T -) | tar -x -C "$WORK/stack"; }
+use_old_tree()  { git -C "$SRC" archive "$1" | tar -x -C "$WORK/stack"; }
+
+# Pebble validates for real: it opens http://<host>/.well-known/... through Traefik. One profile, because with several
+# Pebble picks one at random, and smoke.sh refuses its 6-day certificates.
+test_ca() {
+    mkdir -p "$WORK/pebble"
+    cat >"$WORK/pebble/config.json" <<'JSON'
+{"pebble": {"listenAddress": "0.0.0.0:14000", "managementListenAddress": "0.0.0.0:15000",
+  "certificate": "test/certs/localhost/cert.pem", "privateKey": "test/certs/localhost/key.pem",
+  "httpPort": 80, "tlsPort": 443,
+  "profiles": {"default": {"description": "90 days", "validityPeriod": 7776000}}}}
+JSON
+    local id
+    id="$(docker create "$PEBBLE")"
+    docker cp -q "$id:/test/certs/pebble.minica.pem" "$WORK/pebble/minica.pem"
+    docker rm "$id" >/dev/null
+    chmod -R a+rX "$WORK/pebble"
+    cat >"$WORK/stack/docker-compose.override.yml" <<YAML
+networks:
+  eigen-test:
+    name: eigen-test
+services:
+  traefik:
+    depends_on:
+      pebble: {condition: service_healthy}
+    environment: [LEGO_CA_CERTIFICATES=/pebble.pem]
+    networks:
+      eigen-test:
+        aliases: [vault.$DOMAIN, n8n.$DOMAIN]
+    volumes: ["$WORK/pebble/traefik.yml:/traefik.yml:ro", "$WORK/pebble/minica.pem:/pebble.pem:ro"]
+  pebble:
+    image: $PEBBLE
+    networks: [eigen-test]
+    environment: [PEBBLE_VA_NOSLEEP=1, PEBBLE_WFE_NONCEREJECT=0]
+    volumes: ["$WORK/pebble/config.json:/test/config/pebble-config.json:ro"]
+    ports: ["127.0.0.1:15000:15000"]
+    healthcheck: {test: [CMD, /app, -help], interval: 5s}
+YAML
+}
+
+# the static Traefik config of the tree in use, with the address of the test CA
+point_to_test_ca() {
+    sed 's#https://acme-v02.api.letsencrypt.org/directory#https://pebble:14000/dir#' traefik/traefik.yml >"$WORK/pebble/traefik.yml"
+    grep -q 'pebble:14000' "$WORK/pebble/traefik.yml" || die "caServer not found in traefik/traefik.yml"
+}
+
+# Every new Pebble container is a new authority. Only this test trusts it: curl, openssl and python read SSL_CERT_FILE.
+trust_test_ca() {
+    curl -sk --retry 20 --retry-delay 1 --retry-connrefused -m 10 https://127.0.0.1:15000/roots/0 >"$WORK/ca.pem"
+    openssl x509 -in "$WORK/ca.pem" -noout || die "no root certificate from Pebble"
+    export SSL_CERT_FILE="$WORK/ca.pem"
+}
+
+smoke() { make smoke | grep -vE '^bash|waiting for' || die "make smoke is red"; }
+
+n8n_secret_readable() {
+    grep -q "$1" <<<"$(docker compose exec -T n8n n8n export:credentials --all --decrypted 2>/dev/null </dev/null)" \
+        || die "n8n cannot decrypt '$1': wrong N8N_ENCRYPTION_KEY or lost data"
+}
+
+isolation() {
+    step "isolation"
+    local vault_ip code
+    vault_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "eigen-vaultwarden").IPAddress}}' eigenstack-vaultwarden)"
+    docker exec eigenstack-traefik wget -q -T 5 -O /dev/null "http://$vault_ip/alive" || die "Traefik cannot reach Vaultwarden (check of the check)"
+    ! docker exec eigenstack-n8n wget -q -T 4 -O /dev/null "http://$vault_ip/alive" 2>/dev/null || die "n8n can reach Vaultwarden by address"
+    ! docker exec eigenstack-n8n wget -q -T 4 -O /dev/null http://vaultwarden/alive 2>/dev/null || die "n8n can reach Vaultwarden by name"
+    ok "n8n cannot reach Vaultwarden, Traefik can"
+
+    # the dashboard rule matches every host, so on 443 it would answer 401 or 200 to this one
+    code="$(status -H 'Host: other.test' "https://vault.$DOMAIN/dashboard/")"
+    [ "$code" = 404 ] || die "443 answers $code for an unknown host, dashboard public?"
+    [ "$(docker port eigenstack-traefik 8081)" = 127.0.0.1:8081 ] || die "dashboard is not on the loopback only"
+    [ "$(status http://127.0.0.1:8081/dashboard/)" = 401 ] || die "dashboard without a password"
+    [ "$(status -u "admin:$1" http://127.0.0.1:8081/dashboard/)" = 200 ] || die "dashboard password from make init does not work"
+    ok "dashboard only on the loopback, with the password of make init"
+}
+
+admin_page_off() {
+    python3 "$CLIENT" admin-off || die "Vaultwarden /admin is on"
+}
+
+# restic commands of this test itself, with the credentials backup.sh uses
+repo() { sudo env RESTIC_REPOSITORY="$WORK/repo" RESTIC_PASSWORD=stack-test restic "$@"; }
+snapshots() { repo snapshots --json | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))'; }
+as_root() { sudo env RESTIC_ENV="$WORK/restic.env" "$@"; }
+
+cmd_full() {
+    step "new install"
+    use_this_tree; test_ca; point_to_test_ca
+    make init "DOMAIN=$DOMAIN" >"$WORK/init.out"
+    local dashboard_password admin_password before
+    dashboard_password="$(sed -n 's/.*user admin, password \([^ ]*\).*/\1/p' "$WORK/init.out")"
+    quiet make up
+    trust_test_ca; smoke
+
+    isolation "$dashboard_password"
+
+    step "first users"
+    admin_page_off
+    make vault-admin-on >"$WORK/admin.out" 2>&1 || { cat "$WORK/admin.out"; die "vault-admin-on"; }
+    admin_password="$(sed -n 's/.*is on, password: //p' "$WORK/admin.out")"
+    python3 "$CLIENT" users "$admin_password"
+    quiet make vault-admin-off
+    admin_page_off
+
+    step "backup, append-only: nothing in the repository may disappear"
+    printf '%s\n' "RESTIC_REPOSITORY=$WORK/repo" RESTIC_PASSWORD=stack-test RESTIC_APPEND_ONLY=1 >"$WORK/restic.env"
+    repo init -q
+    python3 "$CLIENT" add 1
+    quiet as_root make backup
+    sudo find "$WORK/repo" -type f ! -path '*/locks/*' | sort >"$WORK/before"
+    python3 "$CLIENT" add 2            # only in the hourly database copy
+    quiet as_root make db-backup
+    quiet as_root make offsite
+    before="$(sudo find "$WORK/repo" -type f ! -path '*/locks/*' | sort | comm -13 - "$WORK/before")"
+    [ -z "$before" ] || die "append-only, but deleted: $before"
+    [ "$(snapshots)" = 3 ] || die "want 3 snapshots, got $(snapshots)"
+    ok "3 snapshots, all files still there"
+
+    step "restore test"
+    quiet as_root make restore-test
+    grep -E 'sqlite .*: ok|restore test OK' "$WORK/out"
+    [ -z "$(docker ps -aq --filter name=eigenrt-)" ] || die "restore test left containers"
+
+    step "loss of volumes, .env and local backups, then recovery"
+    python3 "$CLIENT" check 2
+    quiet as_root make db-backup       # newer than the last daily snapshot
+    mv .env "$WORK/env.lost"
+    docker compose --env-file "$WORK/env.lost" down -v >/dev/null 2>&1
+    sudo rm -rf backups traefik/certs
+    local start=$SECONDS
+    quiet as_root make recover
+    grep -E 'recover OK|on top|WARN' "$WORK/out"
+    sudo cmp .env "$WORK/env.lost" || die ".env differs after the recovery"
+    [ "$(stat -c '%a %U' .env)" = "600 $(id -un)" ] || die ".env has the wrong mode or owner"
+    quiet make up
+    trust_test_ca; smoke
+    ok "back after $((SECONDS - start))s"
+    python3 "$CLIENT" check 2
+    n8n_secret_readable stack-secret-1; n8n_secret_readable stack-secret-2
+    ok "n8n decrypts both credentials"
+    admin_page_off
+
+    step "without append-only old snapshots are deleted"
+    sed -i /APPEND_ONLY/d "$WORK/restic.env"
+    before="$(snapshots)"
+    quiet as_root make offsite
+    # one was added: without a deletion there would be one more than before
+    [ "$(snapshots)" -le "$before" ] || die "retention deleted nothing: the append-only check above proves nothing"
+    ok "retention deletes old snapshots"
+}
+
+cmd_upgrade() {
+    local old="${1:-}"
+    [ -n "$old" ] || old="$(git -C "$SRC" describe --tags --abbrev=0 --match 'v*')"
+    step "old version: $old"
+    use_old_tree "$old"; test_ca; point_to_test_ca
+    # the last three are only for v1.2.0
+    (umask 077; cat >.env) <<ENV
+VAULTWARDEN_HOST=vault.$DOMAIN
+N8N_HOST=n8n.$DOMAIN
+VAULTWARDEN_ADMIN_TOKEN=stack-test-admin
+N8N_ENCRYPTION_KEY=stack-test-key-0123456789
+TRAEFIK_DASHBOARD_AUTH=admin:\$\$2y\$\$05\$\$abc
+TZ=Europe/Berlin
+BASE_DOMAIN=$DOMAIN
+TRAEFIK_DASHBOARD_HOST=traefik.$DOMAIN
+ACME_EMAIL=admin@$DOMAIN
+ENV
+    mkdir -p logs/traefik; touch logs/traefik/access.log
+    quiet docker compose up -d --wait --wait-timeout 180
+    trust_test_ca
+    python3 "$CLIENT" users stack-test-admin
+    python3 "$CLIENT" add 1
+
+    step "upgrade to this tree"
+    git -C "$SRC" ls-tree -r -z --name-only "$old" | xargs -0 rm -f
+    use_this_tree; point_to_test_ca
+    quiet make update
+    quiet make vault-admin-off
+    # the config is mounted as a file: a container that Compose did not recreate still has the old one
+    quiet docker compose restart traefik
+    smoke
+    python3 "$CLIENT" check 1
+    n8n_secret_readable stack-secret-1
+    ok "n8n decrypts the credential"
+    admin_page_off
+}
+
+main() {
+    guard
+    local mode="${1:-full}"
+    case "$mode" in full|upgrade) ;; *) sed -n '5,8s/^# //p' "$0" >&2; exit 2 ;; esac
+    WORK="$(mktemp -d)"; chmod 755 "$WORK"; mkdir "$WORK/stack"; cd "$WORK/stack"
+    trap finish EXIT
+    echo "$HOSTS_LINE" | sudo tee -a /etc/hosts >/dev/null
+    "cmd_$mode" "${@:2}"
+}
+
+main "$@"

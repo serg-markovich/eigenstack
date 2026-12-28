@@ -22,7 +22,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 password="$(openssl rand -hex 12)"
-auth="$(htpasswd -niB admin <<<"$password" | head -1)"   # stdin, so the password is not in the process list
+# stdin, so the password is not in the process list. No `| head -1` for the empty line at the end: under pipefail a slow htpasswd failed the script
+auth="$(htpasswd -niB admin <<<"$password")"
 while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in
         \#*) ;;

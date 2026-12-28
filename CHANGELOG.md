@@ -12,6 +12,8 @@ All notable changes to this project are documented in this file.
 - Optional mail for Vaultwarden and n8n through one SMTP mailbox (`SMTP_*`).
 - Restarts are shorter: healthchecks run every 2 s after a start. Traefik does not route to a container before its first check, which took up to 60 s, also in every nightly backup.
 - New guides: users, handover, GDPR notes.
+- New `tests/stack.sh`, also in CI: the real containers with a local certificate authority, from `make init` through backup, loss and recovery, and the upgrade from the last release.
+- `make init` could fail at random after asking `htpasswd` for the dashboard password (a closed pipe under `pipefail`); it then wrote nothing.
 - Install fixes found on a clean Ubuntu 24.04: `docs/host-setup.md` §1 installs `make`, `restic` and `htpasswd`, and creates the log folders. Without them fail2ban did not start at all (including the `sshd` jail) and the cron jobs could not run before the first manual backup.
 - Quick Start covers the first n8n and Vaultwarden user; `.env` is created with mode 600; new section "Limitations".
 - `make smoke` waits for a certificate or a page that is not there yet: it used to fail right after the first `make up` or an n8n restart.

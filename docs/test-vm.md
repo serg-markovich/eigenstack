@@ -25,6 +25,20 @@ tests/vm.sh ssh 'cat > eigenstack.bundle' < /tmp/eigenstack.bundle
 tests/vm.sh ssh 'git clone -q eigenstack.bundle eigenstack'
 ```
 
+## Real-stack test
+
+The same test that CI runs for changes to compose, scripts and Traefik, with a local certificate authority instead of Let's Encrypt.
+In the VM, with Docker and the tools of [host-setup.md §1](host-setup.md#1-admin-user-and-docker), but **without** a set-up stack:
+
+```bash
+cd ~/eigenstack
+EIGEN_STACK_TEST=1 tests/stack.sh              # install, users, backup, restore test, loss of everything, recovery: about 3 minutes
+EIGEN_STACK_TEST=1 tests/stack.sh upgrade      # newest tag with data → this tree; another version: upgrade <git-ref>
+```
+
+It deletes the containers and volumes of the stack and unused images, so it refuses to run where `.env` or `/etc/eigenstack` exist.
+`KEEP=1` leaves the stack running for a look.
+
 ## Offsite storage for a drill
 
 The laptop plays the storage, append-only like the real one should be. The VM reaches it at `10.0.2.2`:

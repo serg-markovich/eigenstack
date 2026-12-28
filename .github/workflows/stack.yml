@@ -1,0 +1,44 @@
+name: Real stack
+
+# Starts the real containers (tests/stack.sh), so it runs only for changes that can break them
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - docker-compose.yml
+      - .env.example
+      - Makefile
+      - scripts/**
+      - traefik/**
+      - tests/stack*
+      - .github/workflows/stack.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stack-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stack:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [full, upgrade]
+    name: ${{ matrix.mode }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # upgrade starts the newest tag
+
+      - name: Install restic and htpasswd
+        if: matrix.mode == 'full'
+        run: sudo apt-get update -q && sudo apt-get install -y -q restic apache2-utils
+
+      - name: Run the real stack (${{ matrix.mode }})
+        run: EIGEN_STACK_TEST=1 tests/stack.sh ${{ matrix.mode }}
