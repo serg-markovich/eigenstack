@@ -5,9 +5,12 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    groups:
+      n8n:   # n8n and its runner must have the same version: one PR for both
+        patterns: ["n8nio/*"]
     ignore:
       # n8n majors need their own migration plan (docs/updating.md), never a Dependabot PR
-      - dependency-name: n8nio/n8n
+      - dependency-name: n8nio/*
         update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /

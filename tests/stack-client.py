@@ -5,6 +5,7 @@ add <n>                 folder n in the vault, credential n in n8n
 check <n>               log in to both and count: exactly n folders and n credentials
 workflow                create and publish a workflow: webhook -> Code node -> answer
 run                     call that webhook from outside and check what the Code node made of it
+runner <secret>         Python runs (only the runner has it), and JavaScript that looks for the environment does not find the secret of n8n
 admin-off               Vaultwarden /admin is switched off
 """
 import base64
@@ -125,22 +126,27 @@ def check(number):
     print("✅ all data there: %s vault folder(s), %s n8n credential(s)" % (number, number))
 
 
-def workflow():
+def publish(name, *code):
+    """Webhook /webhook/<name> -> one Code node per item of `code` -> answer."""
     n8n_login()
+    nodes = [{"id": "0", "name": "Webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [0, 0], "webhookId": name,
+              "parameters": {"httpMethod": "POST", "path": name, "responseMode": "lastNode"}}]
+    for i, parameters in enumerate(code, 1):
+        nodes.append({"id": str(i), "name": "Code %d" % i, "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [200 * i, 0],
+                      "parameters": parameters})
     flow = json.loads(n8n("n8n workflow", "/rest/workflows", {
-        "name": "stack", "active": False, "settings": {"executionOrder": "v1"},
-        "nodes": [
-            {"id": "a", "name": "Webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [0, 0], "webhookId": "stack",
-             "parameters": {"httpMethod": "POST", "path": "stack", "responseMode": "lastNode"}},
-            {"id": "b", "name": "Code", "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [200, 0],
-             "parameters": {"jsCode": "return [{json: {answer: $json.body.number * 2}}]"}}],
-        "connections": {"Webhook": {"main": [[{"node": "Code", "type": "main", "index": 0}]]}}}))["data"]
+        "name": name, "active": False, "settings": {"executionOrder": "v1"}, "nodes": nodes,
+        "connections": {a["name"]: {"main": [[{"node": b["name"], "type": "main", "index": 0}]]} for a, b in zip(nodes, nodes[1:])}}))["data"]
     path = "/rest/workflows/" + flow["id"]
     answer = request(N8N + path + "/activate", {"versionId": flow["versionId"]})
     if answer[0] == 404:        # n8n 1.x
         answer = request(N8N + path, {"active": True, "versionId": flow["versionId"]}, method="PATCH")
     if not json.loads(need("workflow published", answer))["data"]["active"]:
         sys.exit("❌ the workflow is not active")
+
+
+def workflow():
+    publish("stack", {"jsCode": "return [{json: {answer: $json.body.number * 2}}]"})
 
 
 def run():
@@ -151,6 +157,36 @@ def run():
     print("✅ the workflow runs: webhook and Code node")
 
 
+SEARCH = """
+const ways = {
+  env: () => $env.N8N_ENCRYPTION_KEY,
+  process: () => JSON.stringify(process.env),
+  escape: () => [].constructor.constructor('return JSON.stringify(process.env)')(),
+  file: () => require('fs').readFileSync('/proc/self/environ', 'latin1'),
+  parent: () => require('fs').readFileSync('/proc/1/environ', 'latin1'),
+}
+const found = {}
+for (const [name, way] of Object.entries(ways)) {
+  try { found[name] = String(way()) } catch (e) { found[name] = 'blocked: ' + e.message }
+}
+return [{json: {found}}]
+"""
+
+
+def runner(secret):
+    publish("search", {"jsCode": SEARCH},
+            {"language": "pythonNative", "pythonCode": 'return [{"json": {"python": 6 * 7, "found": _items[0]["json"]["found"]}}]'})
+    answer = json.loads(n8n("webhook", "/webhook/search", {}))
+    if answer.get("python") != 42 or len(answer.get("found", {})) != 5:
+        sys.exit("❌ Python in a Code node: %s" % answer)
+    print("✅ Python runs in a Code node")
+    if secret in json.dumps(answer):
+        sys.exit("❌ a Code node can read the encryption key of n8n")
+    for name, text in answer["found"].items():
+        print("   %s: %s" % (name, text[:100]))
+    print("✅ a Code node does not find the encryption key of n8n")
+
+
 def admin_off():
     status, _ = request(VAULT + "/admin")
     if status != 404:       # switched on it answers with a login form
@@ -158,4 +194,4 @@ def admin_off():
     print("✅ /admin is off (HTTP %s)" % status)
 
 
-{"users": users, "add": add, "check": check, "workflow": workflow, "run": run, "admin-off": admin_off}[sys.argv[1]](*sys.argv[2:])
+{"users": users, "add": add, "check": check, "workflow": workflow, "run": run, "runner": runner, "admin-off": admin_off}[sys.argv[1]](*sys.argv[2:])

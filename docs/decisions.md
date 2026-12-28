@@ -21,5 +21,7 @@ Decisions of this repo with their reasons. Do not reverse one without asking the
 - 2026-12-28: `RESTIC_APPEND_ONLY` is a switch, off by default, because storage that allows deletes needs pruning from the server.
 - 2026-12-28: `make report` reads the logs of the cron jobs. Instead of asking the restic repository, because the report must send nothing and
   not touch the storage key. Backups started by hand are therefore not in it.
+- 2026-12-28: n8n Code nodes run in an external runner; without a token n8n falls back to its internal mode. Instead of always external, where n8n
+  does not start at all without the token (an old `.env`, a restore test with an old backup). The missing token shows up as an unhealthy runner.
 - Script tests are plain bash with mocks on `PATH`, run only in an isolated throw-away container (`make test`),
   so a forgotten mock can never reach the live stack or host.

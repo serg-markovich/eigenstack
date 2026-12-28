@@ -1,11 +1,15 @@
 # eigenstack Makefile
 # Usage: make <target>
 
-.PHONY: init vault-admin-on vault-admin-off db-backup verify lint test up down restart logs status smoke backup offsite restore restore-test recover host-audit report update
+.PHONY: init runner-token vault-admin-on vault-admin-off db-backup verify lint test up down restart logs status smoke backup offsite restore restore-test recover host-audit report update
 
 ## New install: write .env from .env.example with random secrets. Refuses if .env exists
 init:
 	@bash scripts/init.sh "$(DOMAIN)"
+
+## Add the secret of the n8n runner to an .env from before it existed (part of up, restart and update)
+runner-token:
+	@bash scripts/init.sh runner-token
 
 ## Vaultwarden /admin page, needed only to invite users
 vault-admin-on:
@@ -32,7 +36,7 @@ test:
 		-e EIGEN_TEST_SANDBOX=1 -v "$(CURDIR):/src:ro" $(TEST_IMAGE) bash /src/tests/run.sh
 
 ## Start all services
-up:
+up: runner-token
 	docker compose up -d
 	@echo "✅ eigenstack is up"
 	@make status
@@ -43,7 +47,7 @@ down:
 	@echo "⏹️  eigenstack is down"
 
 ## Restart all services
-restart:
+restart: runner-token
 	docker compose down && docker compose up -d
 
 ## Follow logs (all services)
@@ -61,7 +65,7 @@ smoke:
 
 ## Pull pinned images, recreate changed services, delete images no container uses
 ## (old versions are never removed by Docker; n8n alone is ~2 GB per version)
-update:
+update: runner-token
 	docker compose pull
 	docker compose up -d
 	docker image prune -af

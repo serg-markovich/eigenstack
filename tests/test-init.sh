@@ -58,6 +58,22 @@ case_init_refuses() {
     done
 }
 
+case_runner_token() {
+    setup; init runner-token
+    expect "no .env: exit 0" [ "$rc" -eq 0 ]
+    expect "no .env: none written" [ ! -e "$R/.env" ]
+    printf 'N8N_ENCRYPTION_KEY=keep\nTZ=x' >"$R/.env"; chmod 600 "$R/.env"      # no newline at the end
+    init runner-token
+    expect "added" has "$R/.env" '^N8N_RUNNERS_AUTH_TOKEN=random[0-9]+$'
+    expect "other lines kept" [ "$(value N8N_ENCRYPTION_KEY) $(value TZ)" = "keep x" ]
+    expect "mode kept" [ "$(stat -c %a "$R/.env")" = 600 ]
+    expect "token not shown" has_not "$T/out" random
+    cp "$R/.env" "$T/before"; init runner-token
+    expect "an existing token stays" cmp "$R/.env" "$T/before"
+    echo 'N8N_RUNNERS_AUTH_TOKEN=' >"$R/.env"; init runner-token
+    expect "an empty one is filled" has "$R/.env" '^N8N_RUNNERS_AUTH_TOKEN=random[0-9]+$'
+}
+
 admin() { rc=0; bash "$R/scripts/vault-admin.sh" "$@" >"$T/out" 2>&1 || rc=$?; }
 
 case_admin() {
@@ -80,5 +96,6 @@ case_admin() {
 run_case "init: hosts, secrets, mode 600" case_init_ok
 run_case "init: placeholders of a new service" case_init_new_placeholder
 run_case "init: .env exists or bad domain → refused" case_init_refuses
+run_case "init runner-token: adds only a missing one" case_runner_token
 run_case "vault-admin: on → hash in .env, off → empty" case_admin
 summary

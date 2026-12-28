@@ -10,7 +10,7 @@ Images are pinned to exact versions in `docker-compose.yml`. Dependabot opens a 
 | GitHub Actions bump | Actions are pinned by commit SHA (`# vX.Y.Z` comment); Dependabot updates both. CI green → merge. Nothing happens on the VPS. |
 | Image patch/minor (Traefik) | Release notes → CI green → test the branch on the VPS (section 2) → merge. |
 | socket-proxy digest bump | Upstream publishes only rolling tags (`3.4` = weekly rebuild on haproxy 3.4); we pin `3.4@sha256:…`, so the PR changes only the digest. Check the upstream commits since the last bump → CI green → test on the VPS (section 2) → merge. A move to a new haproxy line (e.g. `3.6`) is done by hand. |
-| Stateful image (Vaultwarden, n8n) | Same, plus `sudo make restore-test` on the branch **before** updating (section 2, step 2). |
+| Stateful image (Vaultwarden, n8n) | Same, plus `sudo make restore-test` on the branch **before** updating (section 2, step 2). n8n and its runner always have the same version: one PR bumps both. |
 | Tool images in `Makefile` (`SHELLCHECK_IMAGE`, `TEST_IMAGE`) | Dependabot does not see them. When you handle the monthly Actions PR, check for a new shellcheck release; `TEST_IMAGE` only when tests need it (it runs offline). Bump tag + digest together (`docker buildx imagetools inspect <image:tag>`), branch → `make lint` / `make test` → PR. Never touches the VPS. |
 | Major version (e.g. n8n 1.x → 3.x) | Own plan: backup, release notes, step through each major, one service at a time. Dependabot ignores n8n majors (`.github/dependabot.yml`); they are done by hand. |
 
@@ -42,7 +42,7 @@ make smoke                    # exit 0 = all ✅ (details below)
 - every Traefik host: HTTPS answers (not 5xx/404), valid certificate ≥ 14 days, HTTP → HTTPS redirect;
 - Traefik access log: no 5xx since Traefik started, JSON key order still matches the fail2ban filters.
 
-Stateful services also need one real action: log in to Vaultwarden (or sync a client), open the n8n UI.
+Stateful services also need one real action: log in to Vaultwarden (or sync a client), open the n8n UI, run a workflow with a Code node.
 
 - **OK:** merge the PR on GitHub, then `git checkout main && git pull` on the VPS (do not stay on the PR branch).
 - **Broken:** `git checkout main && make update` returns the old tag.
@@ -87,7 +87,8 @@ for flow in json.JSONDecoder().raw_decode(text[text.index("[{"):])[0] if "[{" in
 
 - Node is gone: replace it before the upgrade: Cron and Interval → Schedule Trigger, Function → Code; the others are in the
   [n8n 3.0 list](https://docs.n8n.io/changelog/v30-breaking-changes). Self-installed community nodes are no longer loaded either.
-- Python in a Code node does not run in v2.0.0: rewrite it in JavaScript or wait with the upgrade.
+- Python in a Code node: does not run in v2.0.0. Later versions have a runner for it (section 6), but with native Python: `_input` and dot access
+  are gone, imports are off. Rewrite it for [native Python](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.code) or in JavaScript.
 - Slack Trigger: add the signing secret to the Slack credential first.
 - Values from `$env`: put them into a credential or into the workflow.
 
@@ -165,3 +166,23 @@ If step 4 was already done, delete the lines with `backup.sh db` and `backup.sh 
 behind its name and would stop the services for a full backup every hour. The rest of steps 3 and 4 can stay, except that the public dashboard
 of v1.2.0 has no fail2ban jail then: copy both `traefik-dashboard.conf` back as described in `docs/fail2ban.md` of v1.2.0.
 Next attempt: `git checkout main`, then from step 1.
+
+## 6. From v2.0.0: the n8n runner
+
+New container `n8n-runner` for the code in n8n Code nodes. n8n and the runner share a secret, `N8N_RUNNERS_AUTH_TOKEN`. `make update` adds it to
+`.env` if it is missing, so the normal update is enough:
+
+```bash
+sudo make backup
+git pull
+make update          # prints: N8N_RUNNERS_AUTH_TOKEN added to .env
+make smoke           # n8n-runner must be healthy
+```
+
+- **`n8n-runner` is not healthy:** n8n does not accept its token, usually because the stack was started with `docker compose up -d` instead of
+  `make`. Run `make update`. Without a token n8n keeps working and runs JavaScript itself, as before; Python fails.
+- **The runner is stopped:** workflows with a Code node fail after one minute, all others run. `health-alert.sh` reports it.
+- **Back:** `docker compose down && git checkout v2.0.0 && make up`. The data stays: n8n has the same version, and the extra line in `.env` does no harm.
+- The runner may use up to 512 MB of RAM (about 90 MB after a small script).
+- Finished executions were deleted after 14 days before, too: that is the default of n8n. It is now written down and can be changed with
+  `EXECUTIONS_DATA_MAX_AGE` in `.env` (hours), then `make up`.

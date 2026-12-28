@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Create .env for a NEW install from .env.example: hosts from the domain, random secrets, dashboard password.
 # Usage: make init DOMAIN=example.de     (no sudo; writes only .env, mode 600)
+#        scripts/init.sh runner-token        (make up / make update: adds N8N_RUNNERS_AUTH_TOKEN to an .env that has none)
 # Refuses if .env exists: a new N8N_ENCRYPTION_KEY makes every credential stored in n8n unreadable.
 # To rebuild a lost server use `make recover` instead.
 # Conventions in .env.example, so a new service needs no change here:
@@ -9,6 +10,16 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 die() { echo "ERROR: $*" >&2; exit 1; }
+
+# n8n and its runner read it only at the start, so a new value never breaks anything. No .env: nothing to do, `make init` writes it.
+if [ "${1:-}" = runner-token ]; then
+    if [ -f "$ROOT/.env" ] && ! grep -qE '^N8N_RUNNERS_AUTH_TOKEN=.' "$ROOT/.env"; then
+        token="$(openssl rand -hex 32)"
+        printf '\n# added by make up / make update\nN8N_RUNNERS_AUTH_TOKEN=%s\n' "$token" >>"$ROOT/.env"   # the last line counts
+        echo "✅ N8N_RUNNERS_AUTH_TOKEN added to .env"
+    fi
+    exit 0
+fi
 
 domain="${1:-}"
 [[ "$domain" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "usage: make init DOMAIN=example.de (lower case, without https://)"

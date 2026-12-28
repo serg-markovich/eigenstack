@@ -29,13 +29,11 @@ tested on the VM by the written steps (`docs/updating.md` §5) and in CI (`tests
 Self-hosters and clients then install tags, not `main`, and `tests/stack.sh upgrade` starts from the new tag by itself.
 
 ## Session 4 — n8n ready for real use
-- Task runner as an external container (n8n: internal mode is deprecated), same version as n8n, in a network with n8n only, `*hardening`, no
-  secrets except the runner token (`make init` creates it). Dependabot must bump both images together.
-- Delete old executions by default, 14 days, adjustable in `.env`; note it in `docs/compliance.md`.
-- Test in `tests/stack.sh`: a workflow with a Code node runs in the runner and cannot read the environment of n8n.
+Built, waits as an open PR (`feat/n8n-runner`) for the release of v2.0.0. After the release: put the CHANGELOG text of the PR under `[Unreleased]`,
+run `tests/stack.sh upgrade` again (it then starts from v2.0.0), test the branch on the VPS (`docs/updating.md` §2), merge.
 
 ## Session 5 — services as add-ons
-One file per service (`services/vaultwarden.yml`, `services/n8n.yml`), chosen in `.env` through `COMPOSE_FILE`; `docker-compose.yml` keeps Traefik and
+One file per service (`services/vaultwarden.yml`, `services/n8n.yml` with its runner), chosen in `.env` through `COMPOSE_FILE`; `docker-compose.yml` keeps Traefik and
 socket-proxy. Reason: someone who wants only a password manager should not run n8n. A service file brings its network and adds it to Traefik itself.
 - Without a choice in `.env` everything runs as today: an existing server changes nothing at `git pull`.
 - Backup, restore test, `recover` (it warns about `COMPOSE_*` in `.env` today), smoke, health alert, audit and Dependabot must follow the choice.
