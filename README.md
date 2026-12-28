@@ -5,7 +5,8 @@ and automations on one server of their own.
 
 **What it gives you:**
 - A small base with safe defaults: HTTPS, closed sign-ups, brute-force protection, encrypted backups, alerts that also fire when the whole server is down.
-- Proof that it works: one command checks the running stack, another one restores the last backup into a separate copy and tests it.
+- Proof that it works: one command checks the running stack, another one restores the last backup into a separate copy and tests it, a third one
+  writes a [report](#report-for-the-owner) that a non-technical owner can read.
 - Freedom to change whoever operates it: plain Docker Compose and shell scripts, no private tooling, and a [handover guide](docs/handover.md).
 
 Technically: one VPS with Docker Compose and Traefik v3. Every claim below was verified on the live server, not just configured.
@@ -24,7 +25,7 @@ Technically: one VPS with Docker Compose and Traefik v3. Every claim below was v
 | Backups | Nightly volume archives, always restarts services, archives verified, restic → offsite storage (encrypted, 7d/5w/6m); hourly online copies of the databases | `make restore-test` (monthly, automated) |
 | Alerting | Telegram on state change + healthchecks.io heartbeat (alerts when the host or cron is dead) | stopped n8n → alert → "resolved" |
 | Disk hygiene | Docker log rotation, logrotate for host logs, unused images pruned on update | `docker inspect`, `logrotate -d` |
-| Scripts | `init.sh`, `vault-admin.sh`, `backup.sh`, `host-audit.sh`, `smoke.sh`, `health-alert.sh` tested with mocked `docker`/`restic`/`curl` in an isolated container; pinned shellcheck | CI on every PR: `make lint` + `make test` |
+| Scripts | `init.sh`, `vault-admin.sh`, `backup.sh`, `host-audit.sh`, `smoke.sh`, `report.sh`, `health-alert.sh` tested with mocked `docker`/`restic`/`curl` in an isolated container; pinned shellcheck | CI on every PR: `make lint` + `make test` |
 | Whole stack | Install, users, backup, restore test, loss of everything, recovery, and the upgrade from the last release, with real containers | CI on every PR that touches the stack: [`tests/stack.sh`](tests/stack.sh) |
 
 ```mermaid
@@ -153,6 +154,14 @@ The whole way, from a lost server to checked users: [docs/disaster-recovery.md](
   - Setup in `/etc/eigenstack/alert.env` (chmod 600): `TG_BOT_TOKEN`, `TG_CHAT_ID` (bot via @BotFather, chat id via `getUpdates`), `HEALTHCHECKS_URL=https://hc-ping.com/<uuid>` (a separate check: period 10 min, grace 20 min).
   - Cron (root, every 10 min) — installed by [docs/host-setup.md §7](docs/host-setup.md#7-scheduled-jobs-root-cron).
 - **Two alert channels by design**: your own bot carries the details from `health-alert.sh`; healthchecks.io (its Telegram integration) alerts when a check goes silent — the only path that still works if the whole host is down.
+
+## Report for the owner
+
+`sudo make -s report > bericht.txt` writes a short text in German for someone who is not technical: backup, last restore test, security updates,
+server admins, certificates, running services, sorted by the six questions of the [STABIL self-check](https://eigenstack.de/stabil).
+- Each point is „in Ordnung", „handeln" (do something) or „nicht geprüft". What the server cannot know, e.g. in which country it stands, is „nicht geprüft".
+- It only reads, sends nothing, and holds no secrets and no IP addresses. It does name the server admins, so treat the file as internal.
+- Backups count from the log of the [cron jobs](docs/host-setup.md#7-scheduled-jobs-root-cron), not when started by hand.
 
 ## Adding & removing services
 

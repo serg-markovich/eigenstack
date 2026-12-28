@@ -12,6 +12,8 @@ All notable changes to this project are documented in this file.
 - Optional mail for Vaultwarden and n8n through one SMTP mailbox (`SMTP_*`).
 - Restarts are shorter: healthchecks run every 2 s after a start. Traefik does not route to a container before its first check, which took up to 60 s, also in every nightly backup.
 - New guides: users, handover, GDPR notes.
+- New `make report`: a short German report for the owner of the server along the STABIL questions; what the server cannot know is „nicht geprüft".
+- `host-audit` fails when `apt-daily.timer` is off. Some provider images switch it off: then no security update is ever found, and "no pending updates" was wrong.
 - New `tests/stack.sh`, also in CI: the real containers with a local certificate authority, from `make init` through backup, loss and recovery, and the upgrade from the last release.
 - `make init` could fail at random after asking `htpasswd` for the dashboard password (a closed pipe under `pipefail`); it then wrote nothing.
 - Install fixes found on a clean Ubuntu 24.04: `docs/host-setup.md` §1 installs `make`, `restic` and `htpasswd`, and creates the log folders. Without them fail2ban did not start at all (including the `sshd` jail) and the cron jobs could not run before the first manual backup.

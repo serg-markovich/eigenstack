@@ -23,9 +23,10 @@ password manager outside this server. Renew it whenever a key in it changes, and
 
 1. Owner: give the new admin access at the providers and the recovery kit.
 2. New admin: own account and SSH key on the server ([host-setup.md](host-setup.md) §1–§2), then `sudo make host-audit`, `make smoke`.
-3. `sudo make restore-test` proves that the backups can be read.
-4. Remove the old admin: checklist "Someone leaves" in [users.md](users.md).
-5. No access to the server at all? Treat it as lost: [disaster-recovery.md](disaster-recovery.md).
+3. `sudo make -s report` shows the owner the state of the server in plain German; keep it with the handover record.
+4. `sudo make restore-test` proves that the backups can be read.
+5. Remove the old admin: checklist "Someone leaves" in [users.md](users.md).
+6. No access to the server at all? Treat it as lost: [disaster-recovery.md](disaster-recovery.md).
 
 ## Template: handover record
 

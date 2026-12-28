@@ -3,7 +3,7 @@
 ## Now
 MAINTENANCE. Stack: Traefik v3.8.3, socket-proxy `3.4` (digest-pinned), Vaultwarden 1.38.0, n8n 3.7.6.
 All `healthy`; `make smoke` and `restore-test` green. Host jobs: `docs/host-setup.md` §7; monitoring: README "Monitoring".
-CI installs, breaks, recovers and upgrades the real stack: `tests/stack.sh`.
+CI installs, breaks, recovers and upgrades the real stack: `tests/stack.sh`. Report for the client: `make report`.
 Host-specific details (provider, versions, resources) are kept outside the repo.
 
 ## Direction
@@ -14,17 +14,9 @@ change whoever operates it. Between two ways take the one that is simpler and mo
 - The owner's VPS is staging: updates are tested there, others install a tagged release.
 - Every session must stay usable for a single self-hoster too.
 
-Order: report → release → n8n → services as add-ons → first client.
+Order: release → n8n → services as add-ons → first client.
 
 One numbered session = one conversation, in order unless the owner picks another. Procedure: the `/session` skill.
-
-## Session 2 — report for the client
-`make report`: read-only, a short German text that a non-technical owner understands, along the six STABIL letters (Standort, Transparenz,
-Austauschbarkeit, Backup geprüft, Instandhaltungszeit, Laufender Betrieb ohne Sie).
-- Facts from the server: backup, last restore test, updates, admins of the server, certificates. What the script cannot know is „nicht geprüft",
-  never „OK".
-- No secrets and no IP addresses in the text; it sends nothing anywhere. Tests like the other scripts.
-Done when: the report on the VM is right for a healthy server and for one with an old backup and a failed restore test.
 
 ## Session 3 — release
 After a week on the owner's VPS: `CHANGELOG.md` [Unreleased] → version, upgrade steps in `docs/updating.md` §5 tested, `git tag`, GitHub release.

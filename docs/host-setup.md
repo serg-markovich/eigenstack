@@ -68,6 +68,7 @@ Check: `sudo ufw status verbose`; `docker ps --format '{{.Names}} {{.Ports}}'` â
 ```bash
 sudo apt install -y unattended-upgrades
 sudo dpkg-reconfigure -plow unattended-upgrades      # answer "Yes" â†’ writes 20auto-upgrades
+sudo systemctl enable --now apt-daily.timer          # some provider images switch it off: then no update is ever found
 ```
 
 Run `sudo apt update && sudo apt upgrade` once now: unattended-upgrades only handles new updates, not a backlog.
@@ -75,7 +76,7 @@ A Docker/containerd upgrade restarts the daemon (containers come back by themsel
 modified `sshd_config`, keep the local version.
 Security patches install daily; no automatic reboot by default. Containers use `restart: unless-stopped`,
 so a manual reboot brings the stack back by itself.
-Check: `make host-audit` warns about a pending reboot and upgradable packages. `cat /etc/apt/apt.conf.d/20auto-upgrades` (both values `"1"`); `sudo unattended-upgrade --dry-run -d | tail -3`.
+Check: `make host-audit` fails if the timer is off and warns about a pending reboot and upgradable packages. `cat /etc/apt/apt.conf.d/20auto-upgrades` (both values `"1"`); `sudo unattended-upgrade --dry-run -d | tail -3`.
 
 ## 5. fail2ban
 
@@ -109,7 +110,7 @@ It also checks that the expected variable names are set in `restic.env` / `alert
 All jobs need root (they read `/etc/eigenstack/*` and write root-owned `logs/`):
 
 ```bash
-{ sudo crontab -l 2>/dev/null | grep -v eigenstack/scripts/
+{ sudo crontab -l 2>/dev/null | grep -v eigenstack/scripts/ || true
   echo "0 3 * * *    /bin/bash $PWD/scripts/backup.sh >> $PWD/backups/backup.log 2>&1"
   echo "30 * * * *   /bin/bash $PWD/scripts/backup.sh db >> $PWD/backups/backup.log 2>&1"
   echo "0 4 1 * *    /bin/bash $PWD/scripts/backup.sh test >> $PWD/backups/backup.log 2>&1"
