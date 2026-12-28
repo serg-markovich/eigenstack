@@ -46,14 +46,22 @@ esac'
     mock curl '
 url="${!#}"; host="${url#*://}"; host="${host%/}"
 case "$url" in
-  https://*) code=$(cat "$T/code.$host" 2>/dev/null || echo 200); echo -n "$code" ;;
+  https://*)
+    code=$(cat "$T/code.$host" 2>/dev/null || echo 200)
+    if [ "$code" = 404 ]; then
+        echo x >>"$T/n404"; [ "$(wc -l <"$T/n404")" -le "${GONE_FOR:-99}" ] || code=200
+    fi
+    echo -n "$code" ;;
   http://*)  cat "$T/redirect.$host" 2>/dev/null || echo -n "301 https://$host/" ;;
 esac'
     mock openssl '
 case "$1" in
   s_client) cat >/dev/null ;;
-  x509) cat >/dev/null; echo "notAfter=$(date -u -d "+${CERT_DAYS_LEFT:-60} days" "+%b %e %H:%M:%S %Y GMT")" ;;
+  x509) cat >/dev/null
+    echo x >>"$T/x509"; [ "$(wc -l <"$T/x509")" -gt "${NO_CERT_FOR:-0}" ] || exit 1
+    echo "notAfter=$(date -u -d "+${CERT_DAYS_LEFT:-60} days" "+%b %e %H:%M:%S %Y GMT")" ;;
 esac'
+    mock sleep
 }
 
 smoke() { rc=0; bash "$T/repo/scripts/smoke.sh" >"$T/out" 2>&1 || rc=$?; }
@@ -98,12 +106,22 @@ case_https_502() {
 case_https_404() {
     setup; echo 404 >"$T/code.n8n.example.test"; smoke
     expect "exit 1" [ "$rc" -eq 1 ]
+    rm "$T/n404"; export GONE_FOR=2; smoke
+    expect "404 only while starting → exit 0" [ "$rc" -eq 0 ]
 }
 
 case_cert_expiring() {
     setup; export CERT_DAYS_LEFT=5; smoke
     expect "exit 1" [ "$rc" -eq 1 ]
     expect "flagged" has "$T/out" '❌ n8n.example.test: .*\(cert expires soon\)'
+}
+
+case_cert_missing() {
+    setup; export NO_CERT_FOR=2; smoke
+    expect "issued while waiting → exit 0" [ "$rc" -eq 0 ]
+    export NO_CERT_FOR=99; smoke
+    expect "never issued → exit 1" [ "$rc" -eq 1 ]
+    expect "flagged" has "$T/out" '❌ n8n.example.test: no valid certificate'
 }
 
 case_no_redirect() {
@@ -138,6 +156,7 @@ run_case "error lines in logs → ⚠️ only" case_log_errors_warn_only
 run_case "HTTPS 502 → ❌" case_https_502
 run_case "HTTPS 404 → ❌" case_https_404
 run_case "cert expires in 5 days → ❌" case_cert_expiring
+run_case "no certificate yet → waits, then ❌" case_cert_missing
 run_case "missing / wrong HTTP→HTTPS redirect → ❌" case_no_redirect
 run_case "5xx after Traefik start → ❌ (older ones ignored)" case_5xx_since_start
 run_case "access log key order changed → ❌" case_log_format_changed

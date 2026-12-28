@@ -4,6 +4,7 @@
 #   1. every compose service running the image tag from docker-compose.yml, healthy (waits up to WAIT=120s), 0 restarts
 #   2. no error/panic/fatal lines in container logs since $SINCE
 #   3. every Traefik Host(): HTTPS answers (<500, not 404), valid cert, days left; HTTP redirects to HTTPS
+#      (waits up to WAIT for a certificate or a page that is not there yet)
 #   4. Traefik access log: 5xx count since Traefik started; fail2ban regexes still match the log format
 # Exit 1 on any ❌.
 set -uo pipefail
@@ -54,11 +55,26 @@ done
 echo "== HTTPS"
 # shellcheck disable=SC2016  # backticks are literal Traefik rule syntax
 hosts="$(grep -oE 'Host\(`[^`]+`\)' <<<"$cfg" | sed -E 's/Host\(`([^`]+)`\)/\1/' | sort -u)"
+cert_end() {   # expiry date of the valid certificate of host $1, empty if there is none
+    echo | timeout 10 openssl s_client -connect "$1:443" -servername "$1" -verify_return_error 2>/dev/null \
+        | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2
+}
+http_code() { curl -s -o /dev/null -m 10 -w '%{http_code}' "https://$1/"; }
+# Wait up to WAIT seconds in total: after the first start Traefik requests a certificate only once the service is healthy,
+# and n8n is healthy a few seconds before its pages stop answering 404
+tries=$((WAIT / 5))
 while read -r host; do
     [ -n "$host" ] || continue
-    code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' "https://$host/")"
-    end="$(echo | timeout 10 openssl s_client -connect "$host:443" -servername "$host" -verify_return_error 2>/dev/null \
-        | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)"
+    end="$(cert_end "$host")"
+    while [ -z "$end" ] && [ "$tries" -gt 0 ]; do
+        echo "   … waiting for the certificate of $host"; sleep 5
+        tries=$((tries - 1)); end="$(cert_end "$host")"
+    done
+    code="$(http_code "$host")"
+    while [ -n "$end" ] && [ "$code" = 404 ] && [ "$tries" -gt 0 ]; do
+        echo "   … $host answers 404, maybe still starting"; sleep 5
+        tries=$((tries - 1)); code="$(http_code "$host")"
+    done
     if [ -z "$end" ]; then bad "$host: no valid certificate"; continue; fi
     days=$(( ($(date -d "$end" +%s) - $(date +%s)) / 86400 ))
     redir="$(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}' "http://$host/")"

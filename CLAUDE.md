@@ -9,14 +9,15 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 - Never mount `/var/run/docker.sock` anywhere: Docker API only via socket-proxy (`eigen-docker-proxy` network, `internal: true`).
 - Every service keeps `security_opt: - no-new-privileges:true`.
 - Vaultwarden keeps `SIGNUPS_ALLOWED=false`.
-- Do not run commands that touch the live stack or host (`make up/down/restart/update/backup/offsite/restore/restore-test`,
+- Do not run commands that touch the live stack or host (`make up/down/restart/update/backup/offsite/restore/restore-test/recover`,
   `docker compose up/down`) unless asked.
 
 ## Commands
 - Verify (does not touch running services): `make verify` · `make lint` (shellcheck, pinned in Makefile) · `make test`
 - Lifecycle: `make up` / `make down` / `make restart` / `make logs` / `make status` / `make update`
 - After an update: `make smoke` (read-only, exit 1 on any ❌)
-- Backups: `sudo make backup` · `sudo make restore-test` · `make offsite` / `make restore` (all via `scripts/backup.sh`)
+- Backups: `sudo make backup` · `sudo make restore-test` · `make offsite` / `make restore` · fresh install only: `sudo make recover` (all via `scripts/backup.sh`)
+- Test VM (local, no live stack): `tests/vm.sh`, guide `docs/test-vm.md`
 - Host: `sudo make host-audit` (read-only) · `bash scripts/health-alert.sh`
 
 ## Where things live
@@ -38,7 +39,7 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 
 ## Done means
 - `make verify`, `make lint` and `make test` pass (CI runs `lint` and `test`, plus `compose config` with `.env.example`).
-- Behavior change in `backup.sh` / `host-audit.sh` / `smoke.sh` → add or update a case in `tests/test-<script>.sh`.
+- Behavior change in `backup.sh` / `host-audit.sh` / `smoke.sh` / `health-alert.sh` → add or update a case in `tests/test-<script>.sh`.
 - Docs match the code: when a change makes README, `docs/` or `.env.example` stale, fix them in the same
   commit (grep for the old name/value).
 

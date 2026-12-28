@@ -18,6 +18,7 @@ DISK_MAX=80
 MEM_MAX=85
 CERT_DAYS=14
 REMIND_HOURS=24
+BACKUP_GRACE_MIN=30   # a backup older than this is stuck: check the services again
 issues=()
 
 if [ -r "$ENV_FILE" ]; then
@@ -48,6 +49,13 @@ ping_hc() { # $1 = "" | "/fail", $2 = optional body
         || echo "WARN: healthchecks ping failed"
 }
 
+# age of the oldest running backup.sh in minutes; a huge number if none runs
+backup_minutes() {
+    local pid secs=""
+    pid=$(pgrep -o -f "scripts/backup.sh" 2>/dev/null) && secs=$(ps -o etimes= -p "$pid" 2>/dev/null | tr -d ' ')
+    echo $(( ${secs:-999999} / 60 ))
+}
+
 # --- disk usage ---
 disk_pct=$(df -P / | awk 'NR==2 {gsub(/%/,""); print $5}')
 if [ "$disk_pct" -gt "$DISK_MAX" ]; then
@@ -63,7 +71,7 @@ fi
 # --- docker daemon + every compose service ---
 if ! docker info >/dev/null 2>&1; then
     issues+=("Docker daemon not responding")
-elif pgrep -f "scripts/backup.sh" >/dev/null 2>&1; then
+elif [ "$(backup_minutes)" -lt "$BACKUP_GRACE_MIN" ]; then
     : # backup in progress: vaultwarden/n8n are stopped on purpose for a few seconds
 else
     cd "$ROOT" || exit 1

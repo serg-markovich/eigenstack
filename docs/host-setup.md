@@ -12,8 +12,13 @@ Each section ends with a check.
 adduser <admin> && usermod -aG sudo <admin>            # as root, once; then work as <admin>, never as root
 curl -fsSL https://get.docker.com | sudo sh             # Docker Engine + Compose v2
 sudo usermod -aG docker "$(id -un)"                    # log out/in afterwards
+sudo apt install -y make git restic apache2-utils      # apache2-utils = htpasswd for the dashboard login
 git clone https://github.com/serg-markovich/eigenstack.git && cd eigenstack
+install -d -m 755 backups logs logs/traefik && touch logs/traefik/access.log
 ```
+
+> The last line matters: without the log file fail2ban (§5) does not start at all, the `sshd` jail included, and without the
+> folders the cron jobs (§7) cannot write their logs and never run. Mode 755 because logrotate skips group-writable folders.
 
 > Clone over **HTTPS** and keep it that way: the repo is public and the server only ever runs `git pull`, so no GitHub
 > credential (SSH key, token, deploy key) has to live on the VPS. Check: `git remote -v` shows `https://`.
