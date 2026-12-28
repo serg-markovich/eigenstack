@@ -3,6 +3,7 @@
 ## Now
 MAINTENANCE. Stack: Traefik v3.8.3, socket-proxy `3.4` (digest-pinned), Vaultwarden 1.38.0, n8n 3.7.6.
 All `healthy`; `make smoke` and `restore-test` green. Host jobs: `docs/host-setup.md` §7; monitoring: README "Monitoring".
+CI installs, breaks, recovers and upgrades the real stack: `tests/stack.sh`.
 Host-specific details (provider, versions, resources) are kept outside the repo.
 
 ## Direction
@@ -13,21 +14,9 @@ change whoever operates it. Between two ways take the one that is simpler and mo
 - The owner's VPS is staging: updates are tested there, others install a tagged release.
 - Every session must stay usable for a single self-hoster too.
 
-Order: real stack in CI → report → release → n8n → services as add-ons → first client.
+Order: report → release → n8n → services as add-ons → first client.
 
 One numbered session = one conversation, in order unless the owner picks another. Procedure: the `/session` skill.
-
-## Session 1 — the real stack in CI
-Today CI checks syntax and mocked scripts; whether the containers start and work together is only seen on the VM or the VPS.
-1. `tests/stack.sh`: runs the real stack with a local test CA (Pebble) from `make init` to the end: smoke, first users (Vaultwarden through
-   `vault-admin-on`, n8n owner), data, `backup`, more data, `db-backup`, `restore-test`, loss of volumes and `.env`, `recover`, data check.
-   Also: n8n cannot reach Vaultwarden, dashboard not on 443, `/admin` off, the append-only mode never deletes.
-   It destroys the stack it runs on: refuses unless a variable is set and no `.env` exists. Runs in the VM and on a GitHub runner, never on a real host.
-2. CI job for changes to compose, `.env.example`, scripts, Traefik and the test itself, target under 10 minutes; `make lint` / `make test` stay as they are.
-3. Upgrade test: start the last release or `main` with data, switch to the branch, check the data.
-Done when: the job is green, and a wrong image tag and a removed network each turn it red.
-Known traps: Pebble hands out 6-day certificates at random (`smoke` wants 14 days), so set one long profile; a new Pebble has a new CA, so delete `acme.json`;
-Vaultwarden wants the header `Bitwarden-Client-Version` and registers through `register/send-verification-email` + `register/finish`.
 
 ## Session 2 — report for the client
 `make report`: read-only, a short German text that a non-technical owner understands, along the six STABIL letters (Standort, Transparenz,

@@ -9,7 +9,7 @@ setup() {
     R="$T/repo"
     cp "$REPO/.env.example" "$R/"
     mock openssl 'echo x >>"$T/rand"; echo "random$(wc -l <"$T/rand" | tr -d " ")"'
-    mock htpasswd 'echo "admin:\$2y\$05\$hash/of.$(cat)"; echo'
+    mock htpasswd 'echo "admin:\$2y\$05\$hash/of.$(cat)"; sleep 0.05; echo'   # the real one ends with an empty line
     # shellcheck disable=SC2317
     mock docker '
 case "$*" in

@@ -25,6 +25,7 @@ Technically: one VPS with Docker Compose and Traefik v3. Every claim below was v
 | Alerting | Telegram on state change + healthchecks.io heartbeat (alerts when the host or cron is dead) | stopped n8n → alert → "resolved" |
 | Disk hygiene | Docker log rotation, logrotate for host logs, unused images pruned on update | `docker inspect`, `logrotate -d` |
 | Scripts | `init.sh`, `vault-admin.sh`, `backup.sh`, `host-audit.sh`, `smoke.sh`, `health-alert.sh` tested with mocked `docker`/`restic`/`curl` in an isolated container; pinned shellcheck | CI on every PR: `make lint` + `make test` |
+| Whole stack | Install, users, backup, restore test, loss of everything, recovery, and the upgrade from the last release, with real containers | CI on every PR that touches the stack: [`tests/stack.sh`](tests/stack.sh) |
 
 ```mermaid
 flowchart LR
@@ -202,7 +203,7 @@ Removing: delete the block, its volume declaration (if unused) and the `<NAME>_H
 ## Limitations
 
 - **Tested:** install by this README, backup, restore test and recovery on a second clean machine, in a local Ubuntu 24.04 VM
-  with a local certificate authority. Real DNS and Let's Encrypt run only on the author's server.
+  and in CI, with a local certificate authority. Real DNS and Let's Encrypt run only on the author's server.
 - **Data loss:** up to 1 hour for the databases, up to 24 hours for files outside them (attachments, n8n binary data).
 - **A break-in on the server can reach the backups.** The server holds the storage key and the restic password, so an attacker can
   read every backup, and delete them all if the key may delete. Use append-only storage with `RESTIC_APPEND_ONLY=1`:

@@ -19,6 +19,7 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 - New install: `make init DOMAIN=…` · invite Vaultwarden users: `make vault-admin-on` / `make vault-admin-off`
 - Backups: `sudo make backup` · `sudo make db-backup` · `sudo make restore-test` · `make offsite` / `make restore` · fresh install only: `sudo make recover` (all via `scripts/backup.sh`)
 - Test VM (local, no live stack): `tests/vm.sh`, guide `docs/test-vm.md`
+- Real stack, only in the VM or CI: `EIGEN_STACK_TEST=1 tests/stack.sh [full|upgrade]` (deletes the stack of its machine)
 - Host: `sudo make host-audit` (read-only) · `bash scripts/health-alert.sh`
 
 ## Where things live
@@ -40,6 +41,7 @@ Infra only: YAML, Makefile, shell scripts. Target: Ubuntu 24.04 VPS.
 
 ## Done means
 - `make verify`, `make lint` and `make test` pass (CI runs `lint` and `test`, plus `compose config` with `.env.example`).
+- Change to compose, `.env.example`, scripts or Traefik → `tests/stack.sh` passes, both modes (CI: workflow "Real stack").
 - Behavior change in `backup.sh` / `host-audit.sh` / `smoke.sh` / `health-alert.sh` / `init.sh` / `vault-admin.sh` → add or update a case in `tests/test-<script>.sh` (`init.sh` and `vault-admin.sh` share `test-init.sh`).
 - Docs match the code: when a change makes README, `docs/` or `.env.example` stale, fix them in the same
   commit (grep for the old name/value).
