@@ -99,20 +99,33 @@ austauschbarkeit() {
         if [ -z "$changes" ]; then ok "Der Aufbau entspricht der öffentlich dokumentierten Version ($("${git[@]}" describe --tags --always 2>/dev/null)), ohne Änderungen an ihren Dateien."
         else act "$(many "$(wc -l <<<"$changes")" "Datei weicht" "Dateien weichen") von der öffentlich dokumentierten Version ab. Ein Nachfolger braucht dazu eine Erklärung."; fi
     else na "Ob der Aufbau der öffentlich dokumentierten Version entspricht."; fi
-    if [ -e docker-compose.override.yml ]; then note "Es gibt eigene Ergänzungen (docker-compose.override.yml). Sie gehören in die Übergabe-Unterlagen."; fi
+    local own=() f
+    for f in compose.*.y*ml docker-compose.override.y*ml; do
+        [ -f "$f" ] || continue
+        # without git nobody can tell for the other files
+        if [[ "$f" == docker-compose.override.* ]] || [ -n "$("${git[@]}" ls-files --others -- "$f" 2>/dev/null)" ]; then own+=("$f"); fi
+    done
+    if [ "${#own[@]}" -gt 0 ]; then
+        note "Es gibt eigene Ergänzungen ($(printf '%s\n' "${own[@]}" | paste -sd, | sed 's/,/, /g')). Sie werden mitgesichert und gehören in die Übergabe-Unterlagen."
+    fi
     na "Ob Server, Domain und externe Sicherung auf den Namen Ihrer Firma laufen."
 }
 
 backup() {
     letter "B" "Backup geprüft" "Wurde Ihre Datensicherung in den letzten sechs Monaten wirklich einmal vollständig wiederhergestellt?"
-    local log=backups/backup.log
-    job $((RESTORE_DAYS * 86400)) "$(last_log $log 'restore test OK')" "$(last_log $log 'restore test FAILED')" "Wiederherstellungstest" \
-        "Die Sicherung wurde in eine getrennte Kopie zurückgespielt, die Anwendungen starteten, die Datenbanken waren unbeschädigt." \
+    local log=backups/backup.log tested databases=""
+    tested="$(last_log $log 'restore test OK')"
+    # tests without a database, or by an older version that did not read PostgreSQL, prove nothing about databases
+    if [ -n "$tested" ] && [ "$(last_log $log 'restore test OK .*databases checked: [1-9]')" = "$tested" ]; then
+        databases=" Alle Datenbanken der Typen SQLite und PostgreSQL ließen sich vollständig lesen."
+    fi
+    job $((RESTORE_DAYS * 86400)) "$tested" "$(last_log $log 'restore test FAILED')" "Wiederherstellungstest" \
+        "Die Sicherung wurde in eine getrennte Kopie zurückgespielt, die Anwendungen starteten.$databases" \
         "Im Protokoll steht kein Test."
     job $((BACKUP_HOURS * 3600)) "$(last_log $log 'backup OK')" "$(last_log $log 'backup FAILED')" "Tägliche Sicherung" \
         "Sie wurde verschlüsselt in den eingerichteten Sicherungsspeicher übertragen." "Im Protokoll steht keine Sicherung."
     job $((DB_HOURS * 3600)) "$(last_log $log 'database copy OK')" "$(last_log $log 'database copy FAILED')" "Stündliche Kopie der Datenbanken" \
-        "" "Im Protokoll steht keine Kopie."
+        "Sie umfasst SQLite und PostgreSQL." "Im Protokoll steht keine Kopie."
 }
 
 updates() {

@@ -12,6 +12,7 @@ on:
       - scripts/**
       - traefik/**
       - tests/stack*
+      - tests/stack-product/**
       - .github/workflows/stack.yml
   workflow_dispatch:
 
@@ -27,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [full, single, upgrade]
+        mode: [full, single, product, upgrade]
     name: ${{ matrix.mode }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15

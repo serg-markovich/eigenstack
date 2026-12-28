@@ -43,8 +43,10 @@ snapshots with any date.
 - It refuses, before changing anything, if `.env` exists, containers of the stack run or a target volume has data. It checks every archive and
   database first and writes `.env` last: no `.env` means the recovery is not complete.
 - If it stops half way, it names the volumes it wrote. Remove those by hand and run it again; it never deletes a volume.
-- The restored `.env` also brings the choice of services (`COMPOSE_FILE`). Files that are not in this repo, such as `docker-compose.override.yml`, must be
-  back in the folder first. Other `COMPOSE_*` lines can make Compose run another stack: you get a warning, check them before `make up`.
+- The restored `.env` also brings the choice of services (`COMPOSE_FILE`). Compose files that are missing in the folder come back from the backup, for example your own
+  `compose.<name>.yml` or `docker-compose.override.yml`; it names each one and never overwrites a file. Look through them before `make up`. Backups made
+  before this existed have none: put your files back by hand first. The same goes for other files your services need. Other `COMPOSE_*` lines can make Compose run another stack: you get a warning, check them before `make up`.
+- For a newer copy of a PostgreSQL database it starts only the database server for a moment, without access from outside.
 - It needs disk space for the whole snapshot (up to 8 days of archives) plus the largest volume unpacked.
 - `restic.env` with `RESTIC_OPTION`: add `-o "$RESTIC_OPTION"` to the `restic snapshots` call.
 

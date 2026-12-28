@@ -15,7 +15,7 @@ setup() {
     R="$T/repo"
     export STACK_DIR="$R"
     mkdir -p "$R/backups" "$R/logs" "$T/home"
-    printf '%s\n' "$(ago '20 days') restore test OK (n8n-data vaultwarden-data)" "$(ago '27 hours') backup FAILED (exit 1)" \
+    printf '%s\n' "$(ago '20 days') restore test OK (n8n-data vaultwarden-data), databases checked: 2" "$(ago '27 hours') backup FAILED (exit 1)" \
         "$(ago '3 hours') backup OK" "$(ago '3 hours') restoring services" "$(ago '20 minutes') database copy OK (2)" >"$R/backups/backup.log"
     printf '%s\n' "$(ago '15 minutes') all checks OK" "$(ago '5 minutes') all checks OK" >"$R/logs/alert.log"
     rm -rf /var/lib/apt/periodic /var/lib/apt/lists/*; mkdir -p /var/lib/apt/periodic /var/lib/apt/lists
@@ -38,7 +38,7 @@ esac'
     printf '%s\n' "sudo:x:27:anna" "docker:x:999:anna,bernd" >"$T/group"
     mock getent 'grep -E "^(sudo|admin|docker):" "$T/group"'
     mock sshd 'echo "permitrootlogin ${ROOT_LOGIN:-no}"; echo "listenaddress 192.0.2.7:22"'
-    mock git 'case "$*" in *status*) [ ! -f "$T/no-git" ] && cat "$T/changes" 2>/dev/null; [ ! -f "$T/no-git" ] ;; *describe*) echo v9.8.7 ;; esac'
+    mock git 'case "$*" in *ls-files*compose.app.yml*) echo compose.app.yml ;; *ls-files*) ;; *status*) [ ! -f "$T/no-git" ] && cat "$T/changes" 2>/dev/null; [ ! -f "$T/no-git" ] ;; *describe*) echo v9.8.7 ;; esac'
     mock apt-get 'cat "$T/apt" 2>/dev/null; exit "${APT_RC:-0}"'
     mock openssl '
 case "$1" in
@@ -61,6 +61,7 @@ case_all_good() {
         expect "$l" says "^$l$"
     done
     expect "restore test" says '✅ in Ordnung: Wiederherstellungstest: zuletzt [0-9.]{10}, [0-9:]{5} Uhr'
+    expect "databases were read" says 'SQLite und PostgreSQL ließen sich vollständig lesen'
     expect "a failure before the success does not count" says '✅ in Ordnung: Tägliche Sicherung'
     expect "admins of both groups, once" says 'Server: anna, bernd\. '
     expect "location is unknown" says '➖ nicht geprüft: In welchem Land'
@@ -137,6 +138,17 @@ case_updates() {
     expect "apt broken" says '➖ nicht geprüft: Ob Sicherheitsupdates des'
 }
 
+case_databases_not_read() {
+    setup
+    local end
+    for end in "" ", databases checked: 0"; do
+        printf '%s\n' "$(ago '30 days') restore test OK (x), databases checked: 2" "$(ago '2 days') restore test OK (x)$end" >"$R/backups/backup.log"
+        report
+        expect "test counts" says '✅ in Ordnung: Wiederherstellungstest'
+        expect "no claim about databases" has_not "$T/out" 'ließen sich vollständig lesen'
+    done
+}
+
 case_certificates() {
     setup; export CERT_DAYS_LEFT=5; report
     expect "expires soon" says '❗ handeln: Das Zertifikat für n8n.example.test läuft'
@@ -147,12 +159,12 @@ case_certificates() {
 case_operation() {
     setup; echo "n8n running unhealthy" >"$T/ps"
     echo "$(ago '4 minutes') eigenstack alert on host-4711:" >>"$R/logs/alert.log"
-    export ROOT_LOGIN=yes; echo " M docker-compose.yml" >"$T/changes"; touch "$R/docker-compose.override.yml"; report
+    export ROOT_LOGIN=yes; echo " M docker-compose.yml" >"$T/changes"; touch "$R/docker-compose.override.yml" "$R/compose.app.yml" "$R/compose.n8n.yml"; report
     expect "service down" says '❗ handeln: Nur 0 von 2 Diensten'
     expect "alert" says '❗ handeln: Die automatische Überwachung meldet eine Störung'
     expect "root login" says '❗ handeln: Eine Anmeldung ohne eigenes Konto'
     expect "changed files" says '❗ handeln: 1 Datei weicht von'
-    expect "override named" says 'docker-compose.override.yml'
+    expect "own files named, those of the repo not" says 'Ergänzungen \(compose.app.yml, docker-compose.override.yml\)'
     expect "log text not quoted" has_not "$T/out" 'host-4711'
     echo "$(ago '2 hours') all checks OK" >"$R/logs/alert.log"; report
     expect "monitoring stopped" says '❗ handeln: Die automatische Überwachung lief zuletzt'
@@ -161,6 +173,7 @@ case_operation() {
 run_case "healthy server → 9 in Ordnung, no secrets, no IP" case_all_good
 run_case "read-only, sends nothing" case_read_only
 run_case "old backup, failed or missed restore test → handeln" case_old_backup
+run_case "restore test that read no database → no claim about databases" case_databases_not_read
 run_case "restore test only in a rotated log → found" case_rotated_log
 run_case "nothing readable → nicht geprüft, never in Ordnung" case_nothing_known
 run_case "log lines without a usable time → nicht geprüft" case_bad_log_lines
