@@ -43,10 +43,18 @@ flowchart LR
 2. DNS: wildcard `*.yourdomain.de` → server IP ([docs/dns.md](docs/dns.md)).
 3. Start:
 ```bash
-git clone https://github.com/serg-markovich/eigenstack.git && cd eigenstack
-cp .env.example .env   # hosts, ACME_EMAIL, tokens, htpasswd ($$-escaped), N8N_HOST + N8N_ENCRYPTION_KEY
+cd eigenstack           # cloned in step 1
+install -m 600 .env.example .env   # then fill it in: hosts, tokens, htpasswd ($$-escaped), N8N_ENCRYPTION_KEY
 make up                # requires ports 80/443 public + DNS pointing at server
+make smoke             # waits for healthchecks and the first certificates; exit 0 = all good
 ```
+4. First users:
+   - **n8n:** open `https://<N8N_HOST>` right away and create the owner account. Until then anyone who finds the host can do it.
+   - **Vaultwarden:** signups are closed and no mail is sent. Open `https://<VAULTWARDEN_HOST>/admin` with the password behind
+     `VAULTWARDEN_ADMIN_TOKEN`, invite your address under *Users*, then create the account with that address on the normal
+     sign-up page. Others join the same way.
+5. Set up the [offsite backup](#offsite-restic--s3-compatible-storage) and run `sudo make backup && sudo make restore-test`.
+
 `make update` pulls the pinned images, recreates changed services and deletes images no container uses. Then `make smoke` checks that the stack really runs the new tags and answers from outside (see `docs/updating.md`).
 
 ## Host baseline
@@ -110,6 +118,8 @@ sudo bash -c 'set -a; . /etc/eigenstack/restic.env; set +a; restic snapshots'   
 sudo make recover SNAPSHOT=<id>   # without SNAPSHOT: latest
 make up && make smoke
 ```
+
+The whole way, from a lost server to checked users: [docs/disaster-recovery.md](docs/disaster-recovery.md).
 
 - After a break-in always pass an ID: someone with the server's key can add a newer junk snapshot, and `latest` takes it.
 - `.env` and the data are taken as they are in the snapshot. `COMPOSE_*` lines in `.env` can make Compose run another stack:
@@ -175,6 +185,19 @@ Then add `<NAME>_HOST=<name>.yourdomain.de` to `.env.example` (and the real valu
 
 Removing: delete the block, its volume declaration (if unused) and the `<NAME>_HOST` lines, same PR flow; on the server `docker compose up -d --remove-orphans`. The data stays in the volume until `docker volume rm eigenstack_<volume>`.
 
+## Limitations
+
+- **Tested:** install by this README, backup, restore test and recovery on a second clean machine, in a local Ubuntu 24.04 VM
+  with a local certificate authority. Real DNS and Let's Encrypt run only on the author's server.
+- **Up to 24 hours of data can be lost:** the backup runs once a day. Services stop for a few seconds meanwhile.
+- **A break-in on the server can reach the backups.** The server holds the storage key and the restic password, so an attacker can
+  read every backup, and delete them all if the key may delete. Protection today: a second copy the server has no access to.
+  Append-only storage is proposed in [docs/offsite-storage.md](docs/offsite-storage.md); the scripts do not support it yet
+  (`backup.sh` prunes from the server).
+- **No mail:** Vaultwarden invitations and n8n password resets are not sent.
+- **One server:** no failover. A dead host means downtime until you recover by hand.
+- **SSH and the Traefik dashboard are public**, protected by keys, a password and fail2ban, not by a VPN.
+
 ## Security Notes
 - Vaultwarden `SIGNUPS_ALLOWED=false`; `/admin` protected by an argon2-hashed `ADMIN_TOKEN` (single-quoted in `.env`, see `.env.example`).
 - Traefik dashboard behind basic auth (bcrypt) + fail2ban; n8n behind its own user management (webhooks are public by design).
@@ -182,7 +205,7 @@ Removing: delete the block, its volume declaration (if unused) and the `<NAME>_H
 
 ## More Docs
 - `CLAUDE.md` — AI assistant rules; `docs/plan.md` — state and planned work; `docs/decisions.md` — decisions.
-- Host guides: `docs/host-setup.md` (host baseline), `docs/fail2ban.md` (brute-force protection), `docs/dns.md` (records, Cloudflare, TLS), `docs/updating.md` (image updates and rollback), [SECURITY.md](SECURITY.md) (reporting).
+- Host guides: `docs/host-setup.md` (host baseline), `docs/fail2ban.md` (brute-force protection), `docs/dns.md` (records, Cloudflare, TLS), `docs/updating.md` (image updates and rollback), `docs/disaster-recovery.md` (new server from a backup), `docs/test-vm.md` (try it all in a local VM), [SECURITY.md](SECURITY.md) (reporting).
 
 ## License
 MIT — see [LICENSE](LICENSE).

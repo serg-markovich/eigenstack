@@ -82,7 +82,6 @@ services:
       - ./logs/traefik:/var/log/traefik
     environment:
       - TZ=${TZ}
-      - TRAEFIK_CERTIFICATESRESOLVERS_LE_ACME_EMAIL=${ACME_EMAIL}
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.dashboard.rule=Host(`${TRAEFIK_DASHBOARD_HOST}`)"
