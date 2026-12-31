@@ -14,6 +14,16 @@ A small, tested base for one server that anyone can run, check and take over. Be
 - The author's VPS is staging: updates are tested there, others install a tagged release.
 - This repo holds only the technology and stays usable for a single self-hoster.
 
+## Next
+### Session 7: test a service of your own before it goes on a server
+`tests/stack.sh app <compose file> <old version> <new version>`: a mode for any app with a `compose.<name>.yml`, in the test VM or in CI.
+1. Install → smoke → sample data → backup → restore test → new version → back to the old one → removal → a list of what is left (volume, network,
+   image, lines in `.env`) → install again, is the data back? A step that the app does not survive is a result, not a failure of the test.
+2. Sample data: a small script per app with `add` and `check`, like `tests/stack-client.py`. Without it the mode says that updates were tested on an empty database.
+3. The result is a table with versions, date, times and memory. CI runs the mode with the example product, no list of apps in this repo.
+
+Done when the example product and one real app went through, and README names the command.
+
 ## Later
 - Offsite storage that refuses deletes — **trigger: before the first real passwords or data of others; not needed for development.** The repo supports it
   (`RESTIC_APPEND_ONLY=1`). Then: order it (recommendation and open checks: `docs/offsite-storage.md`), new repository, prune key and weekly
