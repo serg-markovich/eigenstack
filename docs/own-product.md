@@ -47,6 +47,9 @@ through HTTPS. If that fails, or you press Ctrl-C, or the SSH connection breaks,
 - **Back later:** the same command with the old version. `make update` deletes images that no container uses, so the old one is then downloaded again.
 - **The data does not go back.** A migration stays when the old version returns. Write migrations so that the previous version still works with the
   new tables: first add, and remove only one release later. Before a risky one run `sudo make db-backup`.
+- **An app that you did not write** may refuse to start with the old version once the new one has changed its database. `make release` then cannot go
+  back by itself and says that the old version does not work either. Run `sudo make backup` before every new version, and read in the
+  documentation of the app how it goes back. Without a way of its own: put back the archive ([updating.md §3](updating.md#3-rollback-and-its-limit)).
 
 ## 4. What the backup does
 

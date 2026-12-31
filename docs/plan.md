@@ -11,7 +11,6 @@ Host-specific details (provider, versions, resources) are kept outside the repo.
 ## Direction
 A small, tested base for one server that anyone can run, check and take over. Between two ways take the one that is simpler and more reliable.
 - **Every claim is checked by a test that anyone can repeat** (`make smoke`, `make restore-test`, CI), not only described.
-- **A public base, never forked:** a server is a checkout of a release tag; everything of its own is in `.env` and in own compose files.
 - The author's VPS is staging: updates are tested there, others install a tagged release.
 - This repo holds only the technology and stays usable for a single self-hoster.
 

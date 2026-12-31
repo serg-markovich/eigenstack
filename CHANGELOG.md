@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Docs: what belongs to the base and what to a service of your own, and a short way to add one without a change to files of this repo:
+  [README](README.md#adding--removing-services). What `make release` cannot undo for an app that you did not write:
+  [docs/own-product.md §3](docs/own-product.md#3-release-a-new-version).
+- `docs/service-template.yml`: new services start with a read-only root filesystem.
+
 ## [2.1.0] - 2026-12-28
 Run only the services you need, and a product of your own next to them: PostgreSQL is backed up and tested, and a new version that does not work goes
 back by itself. The upgrade from v2.0.0 is the normal one; steps and the way back: [release notes](https://github.com/serg-markovich/eigenstack/releases/tag/v2.1.0).

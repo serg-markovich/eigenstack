@@ -32,6 +32,8 @@ services:
   <name>:
     <<: *hardening                       # no capabilities; if it fails to start, add only what it needs with `cap_add`
     image: <image>:<version>             # current stable release from the upstream releases page (check the major)
+    read_only: true                      # the app writes only to its volume and /tmp; remove both lines if it cannot start like this
+    tmpfs: [/tmp]
     container_name: eigenstack-<name>
     restart: unless-stopped
     networks:

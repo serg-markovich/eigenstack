@@ -162,14 +162,36 @@ Then `make up && make smoke`. Backup, restore test, recovery, alerts, report and
 
 ## Adding & removing services
 
-A product of your own with API, worker, PostgreSQL and Redis has its own template and a command for releases: [docs/own-product.md](docs/own-product.md).
+A server is a checkout of a release of this repo, with your own files next to it. Do not fork it and do not edit its files: then
+`git checkout v<new>` always works.
+
+| | Base: this repo | A service of your own |
+|---|---|---|
+| Files | `compose.core.yml`, Vaultwarden, n8n, scripts | `compose.<name>.yml` and lines in `.env`, only on your server |
+| Tested by | CI, with real containers | you, with `make smoke` and `sudo make restore-test` |
+| New versions | releases of this repo | you follow the releases of the app |
+| Backup, restore test, alerts, report | included | included, no settings needed |
+
+**A service only for your own server**, on the server in the folder of eigenstack:
 
 1. Copy the template [docs/service-template.yml](docs/service-template.yml) to `compose.<name>.yml` and replace `<name>`, `<NAME>`,
-   `<image>:<version>`, `<port>`. Without data of its own the service needs no `volumes`.
-2. Add `<NAME>_HOST=<name>.yourdomain.de` to `.env.example`, and the real value to `.env` on the server.
-3. Add the file to the list in `docker-compose.yml` (the default set). On a server with `COMPOSE_FILE` add it there. A service only for your own
-   server needs just that and no change to files of this repo.
-4. `make verify` → branch + PR → on the server `git pull`, `make up`, `make smoke`.
+   `<image>:<version>`, `<port>`. Without data of its own the service needs no `volumes`. With `<image>:${<NAME>_VERSION}` as the image,
+   `make release NAME=<name> VERSION=…` installs new versions; read first
+   [what it cannot undo](docs/own-product.md#3-release-a-new-version).
+2. Add to `.env` (the first line adds the file to the default set; if you have chosen services with `COMPOSE_FILE` already, add it to the end of that line):
+
+   ```bash
+   COMPOSE_FILE=docker-compose.yml:compose.<name>.yml
+   <NAME>_HOST=<name>.yourdomain.de
+   <NAME>_VERSION=1.0.0          # only with ${<NAME>_VERSION} in the image
+   ```
+3. `make verify && make up && make smoke`, then `sudo make backup && sudo make restore-test`.
+
+Keep a copy of the file in a private git repository. `git status` on the server shows it as untracked, that is normal.
+A product with API, worker, PostgreSQL and Redis has its own template: [docs/own-product.md](docs/own-product.md).
+
+**A service for everyone who uses this repo:** the same file, plus `<NAME>_HOST` in `.env.example`, a line in `docker-compose.yml` and a fixed version in the
+image, so that Dependabot sees it → `make verify` → branch + PR → on the server `git pull`, `make up`, `make smoke`.
 
 Security headers and TLS options apply to every router via the entrypoint; wildcard DNS needs no step; a named volume is backed up automatically.
 
@@ -177,8 +199,8 @@ The two values only you can decide, and how to check them:
 - **Healthcheck:** `make smoke` fails a service that is not `healthy`, and warns about one without a healthcheck. Built-in check? After `docker pull <image>:<version>`: `docker image inspect -f '{{json .Config.Healthcheck}}' <image>:<version>` (not `null` → you can drop the block). Which tool is in the image? `docker run --rm --entrypoint sh <image>:<version> -c 'command -v wget curl'`.
 - **Memory:** start with 256m, check `docker stats` after a day of use, and set about 1.5× the peak.
 
-Removing: delete the file, its line in `docker-compose.yml` and the `<NAME>_HOST` lines, same PR flow; on the server `make up`. The data stays in the
-volume until `docker volume rm eigenstack_<volume>`.
+Removing: take the file out of `COMPOSE_FILE` (or out of `docker-compose.yml`, by PR), `make up`, then delete the file and its lines in `.env`. The data stays
+in the volume until `docker volume rm eigenstack_<volume>`.
 
 ## Limitations
 

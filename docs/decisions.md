@@ -26,6 +26,9 @@ Decisions of this repo with their reasons. Do not reverse one without asking the
 - 2026-12-28: One compose file per service, chosen with `COMPOSE_FILE`; `docker-compose.yml` includes them all as the default. Instead of Compose
   profiles, where an existing server without a choice would start no services after `git pull`. The files are in the main folder and are called
   `compose.<name>.yml`, instead of `services/<name>.yml`: Dependabot reads only files with "compose" in the name.
+- 2026-12-31: A server is a checkout of a release tag; everything of its own is in `.env` and in own compose files next to it, never in this repo.
+  Instead of a fork or a private branch, where every update is a merge. The price: CI and Dependabot do not see own services, their owner tests and
+  updates them (README "Adding & removing services").
 - 2026-12-28: PostgreSQL is copied hourly with `pg_dump` inside its container. Instead of WAL archiving (minutes instead of an hour, but its own
   storage, restore path and settings in every database) and instead of a file copy, which is not consistent while the server runs.
 - 2026-12-28: The backup holds all compose files of the main folder and `recover` adds only the missing ones. Instead of asking git which files are
