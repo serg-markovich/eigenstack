@@ -351,6 +351,23 @@ case_db_hangs() {
     expect "lock is free for the next run" flock -n "$R/backups/.lock" true
 }
 
+case_run_waits() {
+    setup; mkdir -p "$R/backups"
+    local rc=0 holder
+    flock "$R/backups/.lock" sleep 2 & holder=$!
+    until ! flock -n "$R/backups/.lock" true; do sleep 0.1; done
+    bash "$R/scripts/backup.sh" >"$T/out" 2>&1 || rc=$?
+    wait "$holder"
+    expect "exit 0" [ "$rc" -eq 0 ]
+    expect "says that it waits" has "$T/out" 'another backup is running, waiting'
+    expect "then backs up" has "$T/out" 'backup OK'
+    sed -i 's/^LOCK_WAIT=1800/LOCK_WAIT=1/' "$R/scripts/backup.sh"; : >"$CALLS"
+    (flock 7; bash "$R/scripts/backup.sh" >"$T/out" 2>&1) 7>"$R/backups/.lock" || rc=$?
+    expect "still locked: fails" [ "$rc" -ne 0 ]
+    expect "still locked: says so" has "$T/out" 'ERROR: another backup/test is still running'
+    expect "still locked: nothing stopped" has_not "$CALLS" 'compose stop'
+}
+
 case_db_locked() {
     setup; live_volumes; mkdir -p "$R/backups"
     local rc=0
@@ -734,6 +751,7 @@ run_case "run: no restic.env → nothing stopped" case_run_no_env
 run_case "offsite: upload → retention → ping" case_offsite_ok
 run_case "offsite: restic fails → /fail, no prune" case_offsite_fails
 run_case "append-only storage: upload, never forget" case_append_only
+run_case "run: other backup running → waits, gives up after the limit" case_run_waits
 run_case "db: online copy of live databases (WAL), tagged upload" case_db_ok
 run_case "db: corrupt database → /fail, no upload" case_db_fails
 run_case "db: PostgreSQL dumps; damaged or stopped → fails" case_db_postgres

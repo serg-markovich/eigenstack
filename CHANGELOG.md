@@ -10,6 +10,7 @@ All notable changes to this project are documented in this file.
   [docs/own-product.md §3](docs/own-product.md#3-release-a-new-version).
 - `docs/service-template.yml`: new services start with a read-only root filesystem.
 - `health-alert.sh` reports when the last hourly database copy is older than 3 hours. Nothing to set up.
+- `make backup`, `make restore-test` and `make recover` wait up to 30 minutes for a backup that is already running instead of failing at once.
 
 ### Fixed
 - An offsite upload that hangs no longer blocks all later backups: `restic` is stopped after 25 minutes (hourly copy) or 6 hours (daily backup,

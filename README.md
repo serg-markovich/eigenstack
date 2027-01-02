@@ -100,6 +100,9 @@ with `make recover`. Other files they need are not: a configuration file, an `en
 An upload that hangs is stopped and reported as failed, so that the next run is not blocked: the hourly copy after 25 minutes, the daily backup
 after 6 hours for each restic command. An upload that was cut off goes on from the data that already arrived.
 
+Only one backup runs at a time. A daily backup, restore test or recovery that starts during another run waits for it, up to 30 minutes; an hourly
+copy is skipped instead. So `sudo make backup` can be started at any time.
+
 Cron (root: 03:00 backup, hourly databases, monthly restore test) — installed with the real repo path by [docs/host-setup.md §7](docs/host-setup.md#7-scheduled-jobs-root-cron).
 
 ### Offsite (restic → S3-compatible storage)
