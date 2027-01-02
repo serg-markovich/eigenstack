@@ -143,6 +143,21 @@ Retention: 7 daily / 5 weekly / 6 monthly, applied here unless append-only is se
   - Cron (root, every 10 min) — installed by [docs/host-setup.md §7](docs/host-setup.md#7-scheduled-jobs-root-cron).
 - **Two alert channels by design**: your own bot carries the details from `health-alert.sh`; healthchecks.io (its Telegram integration) alerts when a check goes silent — the only path that still works if the whole host is down.
 
+### When a backup alert comes
+
+healthchecks.io reports the backup check as down, or Telegram says `No database copy for more than 3 hours`. On the server, in the folder of this repo:
+
+```bash
+grep -E 'OK|ERROR|FAILED|WARN|waiting|skipped' backups/backup.log | tail -n 20   # the reason
+ps -eo pid,etime,args | grep '[r]estic'        # is an upload running, and for how long?
+sudo make backup                               # try again; stops the services with data for a few seconds
+```
+
+- It ends with `backup OK`: the check turns green by itself. The `No database copy` alert goes away after the next hourly copy.
+- An upload hangs and you do not want to wait for its time limit: `sudo pkill -x restic`, then `sudo make backup`.
+- It fails again: the last lines name the step, mostly the storage (not reachable, full, key expired). The services keep running meanwhile, but new
+  data has no offsite copy.
+
 ## Report for the owner
 
 `sudo make -s report > bericht.txt` writes a short text in German for someone who is not technical: backup, last restore test, security updates,
