@@ -482,6 +482,8 @@ BASE_DOMAIN=$DOMAIN
 TRAEFIK_DASHBOARD_HOST=traefik.$DOMAIN
 ACME_EMAIL=admin@$DOMAIN
 ENV
+    # as `make up` does since v2.1.0: without the token the n8n runner never becomes healthy
+    if grep -q '^runner-token:' Makefile; then quiet make runner-token; fi
     mkdir -p logs/traefik; touch logs/traefik/access.log
     quiet docker compose up -d --wait --wait-timeout 180
     trust_test_ca
@@ -519,7 +521,7 @@ ENV
     cp -p .env.old .env
     local service archive
     for service in vaultwarden n8n; do
-        archive="$(find backups -name "$service-*.tar" -printf '%f\n' | sort | tail -1)"
+        archive="$(find backups -maxdepth 1 -name "$service-*.tar" -printf '%f\n' | sort | tail -1)"
         [ -n "$archive" ] || die "no archive of $service"
         quiet docker volume rm "eigenstack_$service-data"
         quiet docker compose create "$service"      # makes the empty volume
