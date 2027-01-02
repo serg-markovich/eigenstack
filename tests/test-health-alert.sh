@@ -108,6 +108,22 @@ case_backup() {
     expect "stopped service named" has "$T/out" 'Service n8n not running'
 }
 
+case_db_copy() {
+    setup; mkdir -p "$T/repo/backups"
+    local log="$T/repo/backups/backup.log" old
+    echo "$(date -Is -d '30 minutes ago') database copy OK (2)" >"$log.1"
+    echo "$(date -Is) another backup is running, database copy skipped" >"$log"; alert
+    expect "recent copy in the rotated log" [ "$rc" -eq 0 ]
+    old=$(date -Is -d '5 hours ago'); echo "$old database copy OK (2)" >"$log.1"; alert
+    expect "exit 1" [ "$rc" -eq 1 ]
+    expect "names the last copy" has "$T/out" "No database copy for more than 3 hours, last one: ${old/+/\\+}"
+    expect "Telegram" has "$CALLS" "$tg"
+    alert
+    expect "same text → no second message" has_not "$CALLS" "$tg"
+    echo "$(date -Is) database copy OK (2)" >>"$log"; alert
+    expect "new copy → resolved" has "$CALLS" 'resolved'
+}
+
 run_case "all good → heartbeat only" case_ok
 run_case "service stopped / missing / unhealthy → alert" case_services
 run_case "Docker down → alert" case_docker_down
@@ -115,5 +131,6 @@ run_case "disk / memory over the limit → alert" case_limits
 run_case "TLS expiring / no answer → alert" case_tls
 run_case "alert once, remind, resolve" case_state
 run_case "Telegram refuses → retried next run" case_telegram_fails
+run_case "hourly database copy too old → alert" case_db_copy
 run_case "backup pauses the service check, a stuck one does not" case_backup
 summary

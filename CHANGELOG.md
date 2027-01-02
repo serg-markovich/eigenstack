@@ -9,6 +9,12 @@ All notable changes to this project are documented in this file.
   [README](README.md#adding--removing-services). What `make release` cannot undo for an app that you did not write:
   [docs/own-product.md §3](docs/own-product.md#3-release-a-new-version).
 - `docs/service-template.yml`: new services start with a read-only root filesystem.
+- `health-alert.sh` reports when the last hourly database copy is older than 3 hours. Nothing to set up.
+
+### Fixed
+- An offsite upload that hangs no longer blocks all later backups: `restic` is stopped after 25 minutes (hourly copy) or 6 hours (daily backup,
+  restore test), and the run counts as failed.
+- The daily backup removes stale locks from the restic repository, which a killed `restic` leaves behind and which made the cleanup of old snapshots fail.
 
 ## [2.1.0] - 2026-12-28
 Run only the services you need, and a product of your own next to them: PostgreSQL is backed up and tested, and a new version that does not work goes
