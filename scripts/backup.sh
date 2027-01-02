@@ -73,10 +73,14 @@ restic() {
     return "$rc"
 }
 
+LOCK_WAIT=1800
 lock() {
     mkdir -p "$BACKUP_DIR"
     exec 9>"$BACKUP_DIR/.lock"
-    flock -n 9 || die "another backup/test is already running"
+    flock -n 9 && return
+    # longer than the hourly copy can take (RESTIC_LIMIT in cmd_db)
+    log "another backup is running, waiting up to $LOCK_WAIT seconds for it"
+    flock -w "$LOCK_WAIT" 9 || die "another backup/test is still running"
 }
 
 # --- discovery ---------------------------------------------------------------
