@@ -249,6 +249,7 @@ case_offsite_ok() {
     local rc=0; bash "$R/scripts/backup.sh" offsite >"$T/out" 2>&1 || rc=$?
     expect "exit 0" [ "$rc" -eq 0 ]
     expect "upload then retention" before "$CALLS" '^restic backup' '^restic forget'
+    expect "stale locks removed before retention" before "$CALLS" '^restic unlock' '^restic forget'
     expect "nothing stopped" has_not "$CALLS" '^docker'
     expect "success ping" has "$CALLS" '^curl .* https://hc.test/backup$'
 }
@@ -267,7 +268,7 @@ case_append_only() {
     local rc=0; bash "$R/scripts/backup.sh" >"$T/out" 2>&1 || rc=$?
     expect "exit 0" [ "$rc" -eq 0 ]
     expect "uploaded" has "$CALLS" '^restic backup'
-    expect "never deletes" has_not "$CALLS" '^restic (forget|prune)'
+    expect "never deletes" has_not "$CALLS" '^restic (forget|prune|unlock)'
     expect "success ping" has "$CALLS" '^curl .* https://hc.test/backup$'
 }
 
@@ -333,6 +334,21 @@ case_db_postgres() {
     rc=0; PG_DOWN=1 bash "$R/scripts/backup.sh" db >"$T/out" 2>&1 || rc=$?
     expect "server down: exit" [ "$rc" -ne 0 ]
     expect "server down: says so" has "$T/out" 'no running PostgreSQL in: backup,db'
+}
+
+case_db_hangs() {
+    setup; live_volumes
+    echo HEALTHCHECKS_DB_URL=https://hc.test/db >>"$RESTIC_ENV"
+    expect "fixture: limit" has "$R/scripts/backup.sh" 'RESTIC_LIMIT=25m'
+    sed -i 's/RESTIC_LIMIT=25m/RESTIC_LIMIT=1s/' "$R/scripts/backup.sh"
+    # like a helper process of restic (ssh, rclone) that outlives it
+    mock restic 'sleep 20 >/dev/null 2>&1 & exec sleep 20'
+    local rc=0; timeout 10 bash "$R/scripts/backup.sh" db >"$T/out" 2>&1 || rc=$?
+    expect "stopped by its own limit" [ "$rc" -eq 124 ]
+    expect "says why" has "$T/out" 'ERROR: restic backup stopped, not finished after 1s'
+    expect "logged as failed" has "$T/out" 'database copy FAILED'
+    expect "fail ping" has "$CALLS" 'https://hc.test/db/fail$'
+    expect "lock is free for the next run" flock -n "$R/backups/.lock" true
 }
 
 case_db_locked() {
@@ -721,6 +737,7 @@ run_case "append-only storage: upload, never forget" case_append_only
 run_case "db: online copy of live databases (WAL), tagged upload" case_db_ok
 run_case "db: corrupt database → /fail, no upload" case_db_fails
 run_case "db: PostgreSQL dumps; damaged or stopped → fails" case_db_postgres
+run_case "db: restic hangs → stopped, /fail, lock free" case_db_hangs
 run_case "db: other backup running → skipped" case_db_locked
 run_case "recover: newer database copy on top of the archive" case_recover_db
 run_case "recover: bad database copy → nothing changed / says what to clean up" case_recover_db_bad

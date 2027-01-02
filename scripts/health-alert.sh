@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Health check: Docker, every compose service, disk, memory, TLS expiry.
+# Health check: Docker, every compose service, disk, memory, TLS expiry, age of the hourly database copy.
 # Run as root from cron (needs to write logs/state and read alert.env):
 #   */10 * * * * /bin/bash /path/to/eigenstack/scripts/health-alert.sh >> /path/to/eigenstack/logs/alert.log 2>&1
 # (docs/host-setup.md §7 installs this line with the real path)
@@ -19,6 +19,7 @@ MEM_MAX=85
 CERT_DAYS=14
 REMIND_HOURS=24
 BACKUP_GRACE_MIN=30   # a backup older than this is stuck: check the services again
+DB_COPY_HOURS=3       # the copy runs hourly
 issues=()
 
 if [ -r "$ENV_FILE" ]; then
@@ -111,6 +112,13 @@ for host in $hosts; do
         issues+=("TLS cert for $host expires in ${days} days")
     fi
 done
+
+# --- hourly database copy: a run that is skipped because another one hangs reports no error itself ---
+# No copy in the log yet (new install, job not set up) is no issue. backup.log.1: the log was just rotated
+last_copy=$(grep -ahE '^[^ ]+ database copy OK' "$ROOT/backups/backup.log.1" "$ROOT/backups/backup.log" 2>/dev/null | tail -n1 | cut -d' ' -f1)
+if [ -n "$last_copy" ] && [ $(( $(date +%s) - $(date -d "$last_copy" +%s) )) -gt $(( DB_COPY_HOURS * 3600 )) ]; then
+    issues+=("No database copy for more than ${DB_COPY_HOURS} hours, last one: $last_copy (see backups/backup.log)")
+fi
 
 # --- report: alert on change, remind, announce recovery ---
 now=$(date +%s)

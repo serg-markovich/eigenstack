@@ -63,8 +63,15 @@ ping_hc() {
     curl -fsS -m 10 "${1}${2:-}" >/dev/null 2>&1 || true
 }
 
-# every call below goes through this; without RESTIC_OPTION it is plain restic
-restic() { command restic ${RESTIC_OPTION:+-o "$RESTIC_OPTION"} "$@"; }
+# Every call below goes through this. restic can wait forever for a dead connection, and the lock would then block all
+# later backups: after RESTIC_LIMIT it is stopped (0 = no limit). 9>&-: a process that survives must not keep the lock
+RESTIC_LIMIT=6h
+restic() {
+    local rc=0
+    timeout --foreground -k 1m "$RESTIC_LIMIT" restic ${RESTIC_OPTION:+-o "$RESTIC_OPTION"} "$@" 9>&- || rc=$?
+    case "$rc" in 124|137) log "ERROR: restic $1 stopped, not finished after $RESTIC_LIMIT" >&2 ;; esac
+    return "$rc"
+}
 
 lock() {
     mkdir -p "$BACKUP_DIR"
@@ -202,6 +209,8 @@ restic_push() {
     if [ "${RESTIC_APPEND_ONLY:-}" = 1 ]; then
         log "append-only storage: old snapshots are pruned from another machine"
     else
+        # a restic that was killed leaves its lock in the repository, and forget refuses to run; only stale locks are removed
+        restic unlock || return
         # restic applies this per set of paths, so the hourly database copies are thinned out separately
         restic forget --keep-daily 7 --keep-weekly 5 --keep-monthly 6 --prune
     fi
@@ -325,6 +334,7 @@ db_exit() {
 }
 
 cmd_db() {
+    RESTIC_LIMIT=25m   # the copy of 02:30 must be over before the daily backup at 03:00
     load_env
     type -P restic >/dev/null || die "restic is not installed"
     cd "$ROOT"
@@ -359,6 +369,7 @@ cmd_db() {
 
 # --- restore -----------------------------------------------------------------
 cmd_restore() {
+    RESTIC_LIMIT=0   # started by hand, and a large download takes its time
     load_env
     local dest="$ROOT/restore-test"
     mkdir -p "$dest"
@@ -719,6 +730,7 @@ recover_databases() {
 cmd_recover() {
     local want="${1:-latest}"
     [[ "$want" =~ ^(latest|[0-9a-f]{8,64})$ ]] || die "'$want' is not a snapshot ID (8-64 hex digits) or 'latest'"
+    RESTIC_LIMIT=0   # as in cmd_restore
     load_env
     type -P restic >/dev/null || die "restic is not installed"
     cd "$ROOT"
